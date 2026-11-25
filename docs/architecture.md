@@ -2,9 +2,10 @@
 
 Scope of this document: the design as a whole, and what exists today.
 The **core** is implemented through Stage 4 (transfer engine, QR/connection
-flow, sync planning, history and settings). The shared **UI** is built against
-a mock bridge (Stage 5). The Tauri shell is not built yet; native hotspot code
-exists as reviewed but uncompiled scaffolds in `plugins/android` and
+flow, sync planning, history and settings). The shared **UI** is built (Stage
+5) and runs against the real core inside a Linux **Tauri desktop shell**
+(Stage 6). Windows and Android packaging are still missing; native hotspot
+code exists as reviewed but uncompiled scaffolds in `plugins/android` and
 `plugins/windows`.
 
 ## Layers
@@ -19,7 +20,7 @@ flowchart TB
     Store --> Bridge
   end
 
-  subgraph Shell["Tauri 2 shell (not built yet)"]
+  subgraph Shell["Tauri 2 shell (Linux desktop built)"]
     Commands["Typed commands + event bridge"]
     PluginsA["Kotlin plugins<br/>MediaStore, hotspot, share sheet"]
     PluginsW["Windows plugins<br/>tethering, tray, context menu"]
@@ -49,7 +50,7 @@ flowchart TB
     Node --> Server
   end
 
-  Bridge -.->|Tauri IPC, Stage 6| Commands
+  Bridge -.->|Tauri IPC, built| Commands
   Commands --> Node
   PluginsA -.-> Commands
   PluginsW -.-> Commands
@@ -159,4 +160,4 @@ remaining wiring.
 | ~~Hotspot / QR / Wi-Fi-specifier join~~ | 3 (core built, native code uncompiled) |
 | ~~Media + app indexing, folder sync, history DB, share sheet~~ | 4 (core built, native code uncompiled) |
 | ~~Design system, screens~~ | 5 (built; Storybook/Playwright not done) |
-| Tauri integration, installers, CI release artifacts | 6 |
+| ~~Tauri integration~~, installers, CI release artifacts | 6 (Linux desktop + debug .deb; Windows/Android/CI unverified) |

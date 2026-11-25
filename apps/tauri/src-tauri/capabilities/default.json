@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Fling main window: UI commands and events only.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -16,3 +16,6 @@ storybook-static/
 .DS_Store
 .idea/
 .vscode/
+
+# Tauri generated ACL schemas
+/apps/tauri/src-tauri/gen/

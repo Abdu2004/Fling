@@ -27,8 +27,16 @@
   panel, incoming-request approval, light/dark themes and a typed bridge with
   an in-memory simulator.
 
+- Tauri 2 desktop shell (Stage 6): 15 commands and 9 events over the real
+  core, persisted settings/history, incoming-request approval, and a Linux
+  debug `.deb` that boots under Xvfb.
+- `NodeEvent::UploadAccepted` so the shell can tie an accepted request to its
+  transferring session.
+- GitHub Actions workflow for Rust, UI and the Linux bundle (not yet run).
+
 ### Not yet
-- Tauri shell, installers and CI release artifacts (Stage 6).
+- Windows/macOS/Android packaging and signing; release (non-debug) installers.
+- Enforced QR join tokens, native file dialogs, and usable folder sync from UI.
 - Storybook, Playwright and a browser-based visual pass.
 - Compiled/verified native hotspot code; real-device and LocalSend interop tests.
 - Host-side enforcement of the QR join token.

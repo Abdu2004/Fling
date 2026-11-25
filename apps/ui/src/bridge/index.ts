@@ -1,13 +1,18 @@
 import { MockBridge } from "./mock";
+import { TauriBridge } from "./tauri";
+import type { FlingBridge } from "./types";
 
 export type { FlingBridge, FileToSend } from "./types";
 export { MockBridge } from "./mock";
+export { TauriBridge } from "./tauri";
 
 /**
- * Stage 6 replaces this with `new TauriBridge()` when `window.__TAURI_INTERNALS__`
- * exists. Until then the UI runs on an in-memory simulation so every screen and
- * flow can be exercised without native code.
+ * Inside the Tauri webview the real command bridge is used. `vite dev` in a
+ * plain browser (and the test suite) falls back to the simulator.
  */
-export function createBridge(): MockBridge {
+export function createBridge(): FlingBridge {
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    return new TauriBridge();
+  }
   return new MockBridge({ demo: true });
 }

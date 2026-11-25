@@ -3,11 +3,11 @@
 Fast, private, offline file sharing between Windows and Android. No accounts,
 no servers, no ads, no tracking — devices talk directly.
 
-> **Status: early.** The protocol/transfer core (Stages 1–4) and the shared
-> React UI (Stage 5) are implemented. The UI runs against a simulated bridge;
-> the Tauri shell, native hotspot verification, Android/Windows packaging and
-> installers are not built yet. See `docs/reports/` for what is verified and
-> what is not.
+> **Status: early.** The protocol/transfer core (Stages 1–4), the shared React
+> UI (Stage 5) and a Linux desktop shell with a debug `.deb` (Stage 6) are
+> implemented. Windows/Android packaging, native hotspot verification and real
+> two-device testing through the shell are not done. See `docs/reports/` for
+> what is verified and what is not.
 
 ## What works today
 
@@ -21,7 +21,9 @@ no servers, no ads, no tracking — devices talk directly.
 - Typed events for a future UI: device found, upload requested, progress,
   file received, session finished
 - Shared React UI for Windows and Android: home, send, receive (QR), live
-  transfers, history, folder sync and settings, on a mock bridge
+  transfers, history, folder sync and settings
+- Tauri 2 desktop shell running the real core: discovery, transfers, incoming
+  requests, history and settings, with a Linux debug installer
 - CLI harness for two-machine testing
 
 ## Quick start (core)
@@ -52,16 +54,31 @@ npm test           # 17 Vitest/Testing Library tests
 npm run build      # typecheck + production bundle
 ```
 
-The UI currently uses an in-memory bridge that simulates discovery, hotspot
-joining, transfers and incoming requests. Stage 6 replaces it with a Tauri
-bridge; file bytes never cross the JS boundary either way.
+In a browser the UI uses an in-memory bridge that simulates discovery, hotspot
+joining, transfers and incoming requests. Inside Tauri it automatically uses
+the real core. File bytes never cross the JS boundary either way.
+
+## Desktop (Tauri)
+
+Linux prerequisites: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
+libjavascriptcoregtk-4.1-dev libxdo-dev librsvg2-dev patchelf`.
+
+```bash
+cd apps/ui && npm install
+cd ../tauri
+npx --yes @tauri-apps/cli@^2 dev
+npx --yes @tauri-apps/cli@^2 build --debug --bundles deb
+```
+
+App data (identity, settings, history) lives in the platform app-data folder.
+Windows and Android bundles are not built yet.
 
 ## Repository layout
 
 ```
 core/                 Rust workspace crate (protocol, discovery, transfer)
-apps/ui/              shared React UI (built, mock bridge)
-apps/tauri/           Tauri shell (not built yet)
+apps/ui/              shared React UI (built; real bridge inside Tauri)
+apps/tauri/           Tauri desktop shell + packaging (built and booted)
 plugins/              Android (Kotlin) and Windows native pieces (not built yet)
 assets/logo/          source logo
 assets/generated/     generated icons (Windows ico, Android mipmaps, favicons)
@@ -84,7 +101,7 @@ scripts/              setup.sh, gen-assets.py
 - `docs/architecture.md` — diagrams and data flow
 - `docs/decisions.md` — stack choices and risks
 - `docs/references.md` — protocol and crates, with licenses
-- `docs/reports/stage-0-report.md` … `stage-5-report.md` — evidence and gaps
+- `docs/reports/stage-0-report.md` … `stage-6-report.md` — evidence and gaps
 
 ## License
 

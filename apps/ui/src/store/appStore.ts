@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { FlingBridge, FileToSend } from "../bridge";
-import { MockBridge } from "../bridge";
+import { createBridge } from "../bridge";
 import type {
   ConflictPolicy,
   ConnectionState,
@@ -246,5 +246,5 @@ function errorMessage(error: unknown, fallback: string): string {
  * The running app's store. Tests build their own with `createAppStore` so
  * timers and listeners never leak between cases.
  */
-export const appBridge = new MockBridge({ demo: true });
+export const appBridge = createBridge();
 export const useAppStore = createAppStore(appBridge);

@@ -1,0 +1,371 @@
+//! Tauri commands called from `apps/ui/src/bridge/tauri.ts`.
+//!
+//! Every command returns JSON-friendly DTOs; errors are plain strings the UI
+//! surfaces as a toast. File bytes never cross this boundary.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use fling_core::history::{TransferDirection, TransferStatus};
+use fling_core::qr::ConnectionDescriptor;
+use fling_core::sync::ConflictPolicy;
+use fling_core::transfer::{collect_folder, SendFile, SendOptions};
+use fling_core::Settings;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+
+use crate::dto::{
+    UiBootstrap, UiConnection, UiDevice, UiHistoryEntry, UiSendResult, UiSyncPlan, UiTransfer,
+    UiTransferFile,
+};
+use crate::state::{AppState, ReceiveState, JOIN_TTL_SECS};
+
+#[tauri::command]
+pub async fn bootstrap(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<UiBootstrap, String> {
+    let mut device = UiDevice::from_info(&state.node.device_info(), None);
+    device.address = AppState::local_ip();
+    let settings = state.settings.lock().unwrap().clone();
+    let connection = state.connection_dto();
+    let history = state.history_entries();
+    let devices = state.device_list();
+    if let Some(error) = &state.server_error {
+        let _ = app.emit("fling://error", error.clone());
+    }
+    Ok(UiBootstrap {
+        device,
+        settings,
+        connection,
+        history,
+        devices,
+    })
+}
+
+#[tauri::command]
+pub async fn discover(state: State<'_, Arc<AppState>>) -> Result<Vec<UiDevice>, String> {
+    if let Some(discovery) = &state.discovery {
+        let info = state.node.device_info();
+        if let Err(err) = discovery.announce(&info).await {
+            tracing::debug!("announce failed: {err}");
+        }
+    }
+    Ok(state.device_list())
+}
+
+#[tauri::command]
+pub async fn start_receiving(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<UiConnection, String> {
+    let server = state.server_addr.ok_or_else(|| {
+        state
+            .server_error
+            .clone()
+            .unwrap_or_else(|| "Fling's server is not running".into())
+    })?;
+    let descriptor = ConnectionDescriptor::new(
+        "",
+        "",
+        AppState::local_ip(),
+        server.port(),
+        state.node.fingerprint().to_string(),
+        JOIN_TTL_SECS,
+    )
+    .map_err(|err| err.to_string())?;
+
+    {
+        let mut flow = state.connection.lock().unwrap();
+        flow.reset();
+        flow.start(descriptor.clone(), false)
+            .map_err(|err| err.to_string())?;
+    }
+    *state.receiving.lock().unwrap() = Some(ReceiveState { descriptor });
+    let connection = state.connection_dto();
+    let _ = app.emit("fling://connection", connection.clone());
+    Ok(connection)
+}
+
+#[tauri::command]
+pub async fn stop_receiving(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.connection.lock().unwrap().reset();
+    *state.receiving.lock().unwrap() = None;
+    let _ = app.emit("fling://connection", UiConnection::idle());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn send(
+    state: State<'_, Arc<AppState>>,
+    peer_id: String,
+    paths: Vec<String>,
+) -> Result<UiSendResult, String> {
+    if paths.is_empty() {
+        return Err("choose at least one file".into());
+    }
+    let peer = state
+        .peer(&peer_id)
+        .ok_or_else(|| "device is no longer nearby".to_string())?;
+
+    let mut files: Vec<SendFile> = Vec::new();
+    for path in &paths {
+        let path = AppState::expand_path(path);
+        let path = Path::new(&path);
+        if path.is_dir() {
+            files.extend(collect_folder(path).map_err(|err| err.to_string())?);
+        } else {
+            files.push(SendFile::new(path).map_err(|err| err.to_string())?);
+        }
+    }
+    if files.is_empty() {
+        return Err("the selection contains no files".into());
+    }
+
+    let session_id = state
+        .orchestrator
+        .send(
+            peer.info.clone(),
+            peer.addr,
+            files.clone(),
+            SendOptions::default(),
+        )
+        .map_err(|err| err.to_string())?;
+
+    state.outbound.lock().unwrap().insert(
+        session_id.clone(),
+        crate::state::OutboundMeta {
+            peer_alias: peer.info.alias.clone(),
+            peer_fingerprint: peer.info.fingerprint.clone(),
+            files: files.clone(),
+        },
+    );
+
+    let ui_peer = UiDevice::from_info(&peer.info, Some(peer.addr));
+    let transfer = UiTransfer {
+        id: session_id.clone(),
+        direction: "send".into(),
+        peer: ui_peer,
+        files: files
+            .iter()
+            .enumerate()
+            .map(|(index, file)| UiTransferFile {
+                id: format!("out-{index}"),
+                name: file.name.clone(),
+                size: std::fs::metadata(&file.path)
+                    .map(|meta| meta.len())
+                    .unwrap_or(0),
+                transferred: 0,
+                status: "queued".into(),
+            })
+            .collect(),
+        status: "active".into(),
+        bytes_per_second: 0,
+        started_at: crate::dto::now_millis(),
+    };
+    Ok(UiSendResult {
+        session_id,
+        transfer,
+    })
+}
+
+#[tauri::command]
+pub async fn pause_transfer(state: State<'_, Arc<AppState>>, id: String) -> Result<bool, String> {
+    Ok(state.orchestrator.pause(&id))
+}
+
+#[tauri::command]
+pub async fn resume_transfer(state: State<'_, Arc<AppState>>, id: String) -> Result<bool, String> {
+    Ok(state.orchestrator.resume(&id))
+}
+
+#[tauri::command]
+pub async fn cancel_transfer(state: State<'_, Arc<AppState>>, id: String) -> Result<bool, String> {
+    Ok(state.orchestrator.cancel(&id).await)
+}
+
+#[tauri::command]
+pub async fn respond_to_request(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    accept: bool,
+) -> Result<bool, String> {
+    let pending = state.pending.lock().unwrap().remove(&id);
+    let Some(pending) = pending else {
+        return Err("request expired".into());
+    };
+    if accept {
+        for (file_id, file) in &pending.files {
+            state.inbound_meta.lock().unwrap().insert(
+                file_id.clone(),
+                crate::state::InboundMeta {
+                    peer_alias: pending.info.alias.clone(),
+                    peer_fingerprint: pending.info.fingerprint.clone(),
+                    file_name: file.file_name.clone(),
+                    size: file.size,
+                },
+            );
+        }
+    }
+    let answered = state.node.respond(&id, accept);
+    if !answered {
+        return Err("request already answered or expired".into());
+    }
+    let _ = app.emit("fling://incoming-resolved", id);
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn history(state: State<'_, Arc<AppState>>) -> Result<Vec<UiHistoryEntry>, String> {
+    Ok(state.history_entries())
+}
+
+#[tauri::command]
+pub async fn clear_history(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state
+        .history
+        .lock()
+        .unwrap()
+        .clear()
+        .map_err(|err| err.to_string())?;
+    let _ = app.emit("fling://history", Vec::<UiHistoryEntry>::new());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<Settings, String> {
+    Ok(state.settings.lock().unwrap().clone())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSettingsResult {
+    pub settings: Settings,
+    /// The node identity/config is immutable while running; a new alias is
+    /// picked up on the next launch.
+    pub restart_required: bool,
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    settings: Settings,
+) -> Result<SaveSettingsResult, String> {
+    let mut settings = settings;
+    settings.validate().map_err(|err| err.to_string())?;
+    let previous_alias = state.settings.lock().unwrap().alias.clone();
+    settings
+        .save(&state.data_dir)
+        .map_err(|err| err.to_string())?;
+    let restart_required = previous_alias != settings.alias;
+    *state.settings.lock().unwrap() = settings.clone();
+    if restart_required {
+        let _ = app.emit(
+            "fling://error",
+            "Device name saved. Restart Fling to advertise the new name.",
+        );
+    }
+    Ok(SaveSettingsResult {
+        settings,
+        restart_required,
+    })
+}
+
+#[tauri::command]
+pub async fn plan_sync(
+    state: State<'_, Arc<AppState>>,
+    folder: String,
+    policy: ConflictPolicy,
+    metered: bool,
+) -> Result<UiSyncPlan, String> {
+    let plan = state.build_plan(&folder, policy, metered)?;
+    let dto = UiSyncPlan::from(plan.clone());
+    *state.sync_plan.lock().unwrap() = Some(plan);
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn start_sync(
+    state: State<'_, Arc<AppState>>,
+    peer_id: String,
+    folder: String,
+    policy: ConflictPolicy,
+    metered: bool,
+) -> Result<UiSendResult, String> {
+    let plan = state.build_plan(&folder, policy, metered)?;
+    if plan.status() == fling_core::SyncStatus::Blocked {
+        return Err(plan
+            .blocked
+            .map(|reason| reason.to_string())
+            .unwrap_or_else(|| "sync is blocked".into()));
+    }
+    let files = plan.send_files();
+    if files.is_empty() {
+        return Err("everything is already up to date".into());
+    }
+    let peer = state
+        .peer(&peer_id)
+        .ok_or_else(|| "choose a sync target first".to_string())?;
+    let session_id = state
+        .orchestrator
+        .send(
+            peer.info.clone(),
+            peer.addr,
+            files.clone(),
+            SendOptions::default(),
+        )
+        .map_err(|err| err.to_string())?;
+    state.outbound.lock().unwrap().insert(
+        session_id.clone(),
+        crate::state::OutboundMeta {
+            peer_alias: peer.info.alias.clone(),
+            peer_fingerprint: peer.info.fingerprint.clone(),
+            files: files.clone(),
+        },
+    );
+    let ui_peer = UiDevice::from_info(&peer.info, Some(peer.addr));
+    Ok(UiSendResult {
+        session_id: session_id.clone(),
+        transfer: UiTransfer {
+            id: session_id,
+            direction: "send".into(),
+            peer: ui_peer,
+            files: files
+                .iter()
+                .map(|file| UiTransferFile {
+                    id: file.name.clone(),
+                    name: file.name.clone(),
+                    size: 0,
+                    transferred: 0,
+                    status: "queued".into(),
+                })
+                .collect(),
+            status: "active".into(),
+            bytes_per_second: 0,
+            started_at: crate::dto::now_millis(),
+        },
+    })
+}
+
+/// Record a sent file when the orchestrator reports it. Kept here so the event
+/// forwarder and tests share one path.
+pub fn record_outgoing(state: &AppState, session_id: &str, file_name: &str) {
+    let meta = state.outbound.lock().unwrap().get(session_id).cloned();
+    let Some(meta) = meta else {
+        return;
+    };
+    let Some(file) = meta.files.iter().find(|file| file.name == file_name) else {
+        return;
+    };
+    let size = std::fs::metadata(&file.path).map(|m| m.len()).unwrap_or(0);
+    state.record_history(
+        TransferDirection::Sent,
+        &meta.peer_alias,
+        &meta.peer_fingerprint,
+        file_name,
+        size,
+        TransferStatus::Completed,
+    );
+}

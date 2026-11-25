@@ -24,6 +24,12 @@ pub enum NodeEvent {
         addr: std::net::SocketAddr,
     },
     UploadRequested(PendingUpload),
+    /// A pending request became a live session. Lets the UI correlate the
+    /// request it accepted with the session the receiver created.
+    UploadAccepted {
+        request_id: String,
+        session_id: String,
+    },
     UploadRejected {
         session_id: String,
         peer: String,
@@ -245,7 +251,11 @@ impl Node {
         self.sessions
             .lock()
             .unwrap()
-            .insert(session_id, session.clone());
+            .insert(session_id.clone(), session.clone());
+        self.emit(NodeEvent::UploadAccepted {
+            request_id: request.id,
+            session_id,
+        });
         Ok(session)
     }
 
@@ -358,16 +368,32 @@ mod tests {
             .await
             .expect("event timeout")
             .expect("channel closed");
+        let request_id: String;
         match event {
             NodeEvent::UploadRequested(pending) => {
                 assert_eq!(pending.files.len(), 1);
                 assert_eq!(pending.total_bytes(), 3);
+                request_id = pending.id.clone();
                 assert!(node.respond(&pending.id, true));
             }
             other => panic!("unexpected event: {other:?}"),
         }
 
         let session = handle.await.unwrap().expect("session accepted");
+        let accepted = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .expect("accepted event timeout")
+            .expect("channel closed");
+        match accepted {
+            NodeEvent::UploadAccepted {
+                request_id: accepted_request,
+                session_id,
+            } => {
+                assert_eq!(accepted_request, request_id);
+                assert_eq!(session_id, session.id);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
         let files = session.files.lock().unwrap();
         assert_eq!(files.len(), 1);
         // Tokens must be unguessable, not the file id.
