@@ -1,0 +1,244 @@
+import { useMemo, useRef, useState } from "react";
+import { useAppStore } from "../store/appStore";
+import type { Device } from "../types";
+import type { FileToSend } from "../bridge";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  IconButton,
+  Input,
+  Modal,
+  ScreenHeader,
+} from "../components/ui";
+import { DeviceAvatar } from "../components/DeviceAvatar";
+import {
+  ChevronRightIcon,
+  FileIcon,
+  PlusIcon,
+  SearchIcon,
+  SendIcon,
+  WifiIcon,
+  XIcon,
+} from "../components/Icons";
+import { humanBytes } from "../lib/format";
+
+export function SendScreen() {
+  const devices = useAppStore((state) => state.devices);
+  const refresh = useAppStore((state) => state.refreshDevices);
+  const sendTo = useAppStore((state) => state.sendTo);
+
+  const [query, setQuery] = useState("");
+  const [target, setTarget] = useState<Device | null>(null);
+  const [files, setFiles] = useState<FileToSend[]>([]);
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return devices;
+    return devices.filter(
+      (device) =>
+        device.alias.toLowerCase().includes(needle) ||
+        (device.model ?? "").toLowerCase().includes(needle),
+    );
+  }, [devices, query]);
+
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  const fastPeers = devices.filter((d) => d.fast).length;
+
+  function addFiles(list: FileList | null): void {
+    if (!list) return;
+    const picked = Array.from(list).map((file) => ({
+      name: file.name,
+      size: file.size,
+      path: file.name,
+    }));
+    setFiles((current) => {
+      const seen = new Set(current.map((f) => f.name));
+      return [...current, ...picked.filter((f) => !seen.has(f.name))];
+    });
+  }
+
+  async function submit(): Promise<void> {
+    if (!target || files.length === 0) return;
+    setSending(true);
+    const started = await sendTo(target.id, files);
+    setSending(false);
+    if (started) {
+      setTarget(null);
+      setFiles([]);
+    }
+  }
+
+  return (
+    <div>
+      <ScreenHeader
+        title="Send files"
+        subtitle="Pick a device on this network, then choose what to send."
+        actions={
+          <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+            Refresh
+          </Button>
+        }
+      />
+
+      <div className="relative mb-4">
+        <SearchIcon
+          size={17}
+          className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted"
+        />
+        <Input
+          className="pl-10"
+          placeholder="Search devices"
+          aria-label="Search devices"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+
+      <div className="mb-3 flex items-center justify-between text-xs text-muted">
+        <span className="flex items-center gap-1.5">
+          <WifiIcon size={13} />
+          {" "}
+          {devices.length} device{devices.length === 1 ? "" : "s"} nearby
+        </span>
+        <span>{fastPeers} with fast mode</span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<WifiIcon size={24} />}
+          title={devices.length === 0 ? "No devices yet" : "No matches"}
+          body={
+            devices.length === 0
+              ? "Make sure the other device has Fling open and both devices are on the same Wi-Fi or hotspot."
+              : "Try a different name or model."
+          }
+          action={
+            <Button variant="secondary" onClick={() => void refresh()}>
+              Scan again
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="space-y-2">
+          {filtered.map((device) => (
+            <li key={device.id}>
+              <button
+                type="button"
+                onClick={() => setTarget(device)}
+                className="w-full text-left"
+              >
+                <Card className="flex items-center gap-3 p-3.5 transition-colors hover:border-primary/40">
+                  <DeviceAvatar device={device} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-semibold">{device.alias}</p>
+                      {device.fast ? <Badge tone="success">Fast</Badge> : null}
+                    </div>
+                    <p className="truncate text-xs text-muted">
+                      {device.model ?? "Unknown device"} · {device.address}
+                    </p>
+                  </div>
+                  <ChevronRightIcon size={18} className="shrink-0 text-muted" />
+                </Card>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal
+        open={target !== null}
+        title={target ? `Send to ${target.alias}` : "Send"}
+        onClose={() => {
+          if (!sending) setTarget(null);
+        }}
+        footer={
+          <Button
+            className="w-full"
+            size="lg"
+            loading={sending}
+            disabled={files.length === 0}
+            onClick={() => void submit()}
+          >
+            <SendIcon size={18} />
+            {files.length === 0
+              ? "Choose files first"
+              : `Send ${files.length} file${files.length === 1 ? "" : "s"} · ${humanBytes(total)}`}
+          </Button>
+        }
+      >
+        {target ? (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-line bg-bg/40 p-3">
+            <DeviceAvatar device={target} size="sm" showBadge={false} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-text">{target.alias}</p>
+              <p className="text-[11px]">
+                {target.fast
+                  ? "Fast mode: chunked, resumable"
+                  : "Standard mode: one stream"}
+              </p>
+            </div>
+            <Badge tone={target.fast ? "success" : "neutral"}>
+              {target.port > 0 ? `:${target.port}` : "local"}
+            </Badge>
+          </div>
+        ) : null}
+
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="sr-only"
+          aria-label="Choose files"
+          onChange={(event) => {
+            addFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={() => inputRef.current?.click()}
+          >
+            <PlusIcon size={16} /> Choose files
+          </Button>
+        </div>
+
+        {files.length === 0 ? (
+          <p className="mt-3 text-center text-xs text-muted">
+            Photos, videos, documents — anything. Bytes go straight to the device.
+          </p>
+        ) : (
+          <ul className="mt-3 max-h-52 space-y-1.5 overflow-y-auto">
+            {files.map((file) => (
+              <li
+                key={file.name}
+                className="flex items-center gap-2 rounded-xl bg-bg/40 px-3 py-2"
+              >
+                <FileIcon size={15} className="shrink-0 text-primary" />
+                <span className="min-w-0 flex-1 truncate text-xs text-text">
+                  {file.name}
+                </span>
+                <span className="shrink-0 text-[11px]">{humanBytes(file.size)}</span>
+                <IconButton
+                  label={`Remove ${file.name}`}
+                  className="size-7"
+                  onClick={() =>
+                    setFiles((current) => current.filter((f) => f.name !== file.name))
+                  }
+                >
+                  <XIcon size={13} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+    </div>
+  );
+}

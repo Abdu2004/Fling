@@ -22,7 +22,13 @@
   foreground service) and a Windows tethering/firewall crate — reviewed but
   **not compiled** (no SDKs on the build host).
 
+- Shared React 19 + TypeScript UI (Stage 5): design tokens, 18 reusable
+  components, home/send/receive/transfers/history/sync/settings screens, QR
+  panel, incoming-request approval, light/dark themes and a typed bridge with
+  an in-memory simulator.
+
 ### Not yet
-- UI, Tauri shell, installers and CI release artifacts (Stages 5–6).
+- Tauri shell, installers and CI release artifacts (Stage 6).
+- Storybook, Playwright and a browser-based visual pass.
 - Compiled/verified native hotspot code; real-device and LocalSend interop tests.
 - Host-side enforcement of the QR join token.

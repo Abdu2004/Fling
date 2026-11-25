@@ -3,9 +3,11 @@
 Fast, private, offline file sharing between Windows and Android. No accounts,
 no servers, no ads, no tracking — devices talk directly.
 
-> **Status: early.** The protocol/transfer core (Stage 1) is implemented and
-> tested. The Android and Windows apps, UI, hotspot, and installers are not
-> built yet. See `docs/reports/` for what is verified and what is not.
+> **Status: early.** The protocol/transfer core (Stages 1–4) and the shared
+> React UI (Stage 5) are implemented. The UI runs against a simulated bridge;
+> the Tauri shell, native hotspot verification, Android/Windows packaging and
+> installers are not built yet. See `docs/reports/` for what is verified and
+> what is not.
 
 ## What works today
 
@@ -18,6 +20,8 @@ no servers, no ads, no tracking — devices talk directly.
   pinned by senders
 - Typed events for a future UI: device found, upload requested, progress,
   file received, session finished
+- Shared React UI for Windows and Android: home, send, receive (QR), live
+  transfers, history, folder sync and settings, on a mock bridge
 - CLI harness for two-machine testing
 
 ## Quick start (core)
@@ -38,11 +42,26 @@ cargo run -p fling-core --example cli -- send \
 
 Received files land in `.fling-<port>/downloads/<session-id>/`.
 
+## Quick start (UI)
+
+```bash
+cd apps/ui
+npm install
+npm run dev        # http://localhost:1420
+npm test           # 17 Vitest/Testing Library tests
+npm run build      # typecheck + production bundle
+```
+
+The UI currently uses an in-memory bridge that simulates discovery, hotspot
+joining, transfers and incoming requests. Stage 6 replaces it with a Tauri
+bridge; file bytes never cross the JS boundary either way.
+
 ## Repository layout
 
 ```
 core/                 Rust workspace crate (protocol, discovery, transfer)
-apps/ui, apps/tauri/  shared React UI + Tauri shell (not built yet)
+apps/ui/              shared React UI (built, mock bridge)
+apps/tauri/           Tauri shell (not built yet)
 plugins/              Android (Kotlin) and Windows native pieces (not built yet)
 assets/logo/          source logo
 assets/generated/     generated icons (Windows ico, Android mipmaps, favicons)
@@ -65,7 +84,7 @@ scripts/              setup.sh, gen-assets.py
 - `docs/architecture.md` — diagrams and data flow
 - `docs/decisions.md` — stack choices and risks
 - `docs/references.md` — protocol and crates, with licenses
-- `docs/reports/stage-0-report.md`, `stage-1-report.md` — evidence and gaps
+- `docs/reports/stage-0-report.md` … `stage-5-report.md` — evidence and gaps
 
 ## License
 

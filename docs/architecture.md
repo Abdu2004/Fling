@@ -2,18 +2,21 @@
 
 Scope of this document: the design as a whole, and what exists today.
 The **core** is implemented through Stage 4 (transfer engine, QR/connection
-flow, sync planning, history and settings). The UI and Tauri shell are not
-built yet; native hotspot code exists as reviewed but uncompiled scaffolds in
-`plugins/android` and `plugins/windows`.
+flow, sync planning, history and settings). The shared **UI** is built against
+a mock bridge (Stage 5). The Tauri shell is not built yet; native hotspot code
+exists as reviewed but uncompiled scaffolds in `plugins/android` and
+`plugins/windows`.
 
 ## Layers
 
 ```mermaid
 flowchart TB
-  subgraph UI["UI layer (not built yet)"]
+  subgraph UI["UI layer (built, mock bridge)"]
     React["React + TS + Vite + Tailwind<br/>shared Windows/Android"]
     Store["Zustand stores"]
+    Bridge["FlingBridge + MockBridge"]
     React --> Store
+    Store --> Bridge
   end
 
   subgraph Shell["Tauri 2 shell (not built yet)"]
@@ -46,7 +49,7 @@ flowchart TB
     Node --> Server
   end
 
-  Store -.->|Tauri IPC| Commands
+  Bridge -.->|Tauri IPC, Stage 6| Commands
   Commands --> Node
   PluginsA -.-> Commands
   PluginsW -.-> Commands
@@ -155,5 +158,5 @@ remaining wiring.
 | ~~Parallel chunked uploads, resume manifests, multi-recipient orchestrator~~ | 2 (built) |
 | ~~Hotspot / QR / Wi-Fi-specifier join~~ | 3 (core built, native code uncompiled) |
 | ~~Media + app indexing, folder sync, history DB, share sheet~~ | 4 (core built, native code uncompiled) |
-| Design system, Storybook, screens, Playwright | 5 |
+| ~~Design system, screens~~ | 5 (built; Storybook/Playwright not done) |
 | Tauri integration, installers, CI release artifacts | 6 |
