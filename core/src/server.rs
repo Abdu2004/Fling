@@ -83,6 +83,7 @@ pub async fn serve(node: Arc<Node>) -> Result<RunningServer> {
 }
 
 pub fn router(node: Arc<Node>) -> Router {
+    let ext = crate::ext_server::router(node.clone());
     Router::new()
         .route(&format!("{API_PREFIX}/register"), post(register))
         .route(&format!("{API_PREFIX}/info"), get(info))
@@ -93,6 +94,7 @@ pub fn router(node: Arc<Node>) -> Router {
         .route(&format!("{API_PREFIX}/upload"), post(upload))
         .route(&format!("{API_PREFIX}/cancel"), post(cancel))
         .with_state(AppState { node })
+        .merge(ext)
 }
 
 /// Error type whose body and status follow the spec's error table.

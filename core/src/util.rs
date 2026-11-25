@@ -42,6 +42,47 @@ pub fn sanitize_filename(raw: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
+/// Validate a peer-supplied *relative* path used by folder transfers.
+///
+/// Only `/` separates components; each component is sanitized with
+/// [`sanitize_filename`]. Absolute paths, `..`, empty components and excessive
+/// depth are rejected. Returns the components so callers join them themselves.
+pub fn sanitize_relative_path(raw: &str) -> Result<Vec<String>> {
+    if raw.trim().is_empty() {
+        return Err(FlingError::BadRequest("empty relative path".into()));
+    }
+    if raw.contains('\\') {
+        return Err(FlingError::BadRequest(
+            "relative path must use '/' separators".into(),
+        ));
+    }
+    // Reject drive prefixes and absolute paths.
+    if raw.starts_with('/') || raw.starts_with('.') && raw.split('/').next() == Some("..") {
+        return Err(FlingError::BadRequest(
+            "absolute or traversing path rejected".into(),
+        ));
+    }
+    let parts: Vec<&str> = raw.split('/').collect();
+    if parts.len() > 32 {
+        return Err(FlingError::BadRequest("path nesting too deep".into()));
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(FlingError::BadRequest(
+                "relative path contains an invalid component".into(),
+            ));
+        }
+        if part.len() > 2 && part.as_bytes()[1] == b':' {
+            return Err(FlingError::BadRequest(
+                "relative path contains a drive prefix".into(),
+            ));
+        }
+        out.push(sanitize_filename(part)?);
+    }
+    Ok(out)
+}
+
 /// Pick a collision-free path inside `dir` using the `name (n).ext` convention.
 pub fn unique_path(dir: &Path, filename: &str) -> PathBuf {
     let candidate = dir.join(filename);
@@ -95,6 +136,25 @@ mod tests {
     fn neutralises_windows_reserved_names() {
         assert_eq!(sanitize_filename("CON").unwrap(), "_CON");
         assert_eq!(sanitize_filename("lpt1.txt").unwrap(), "_lpt1.txt");
+    }
+
+    #[test]
+    fn relative_paths_keep_structure_but_drop_hostility() {
+        assert_eq!(
+            sanitize_relative_path("photos/2024/img.png").unwrap(),
+            vec!["photos", "2024", "img.png"]
+        );
+        for bad in [
+            "../x",
+            "a/../../b",
+            "/etc/passwd",
+            "c:\\x",
+            "a//b",
+            "",
+            "a/./b",
+        ] {
+            assert!(sanitize_relative_path(bad).is_err(), "accepted {bad:?}");
+        }
     }
 
     #[test]

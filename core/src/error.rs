@@ -24,6 +24,8 @@ pub enum FlingError {
     Protocol(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("storage error: {0}")]
+    Storage(String),
     #[error("certificate error: {0}")]
     Certificate(String),
     #[error("TLS error: {0}")]

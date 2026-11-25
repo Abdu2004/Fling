@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fling_share_label">Send with Fling</string>
+    <string name="fling_transfer_channel">File transfers</string>
+    <string name="fling_transfer_title">Fling is receiving</string>
+</resources>

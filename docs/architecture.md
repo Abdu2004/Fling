@@ -1,7 +1,10 @@
 # Fling architecture
 
 Scope of this document: the design as a whole, and what exists today.
-Only the **core** (Stage 1) is implemented so far.
+The **core** is implemented through Stage 4 (transfer engine, QR/connection
+flow, sync planning, history and settings). The UI and Tauri shell are not
+built yet; native hotspot code exists as reviewed but uncompiled scaffolds in
+`plugins/android` and `plugins/windows`.
 
 ## Layers
 
@@ -26,6 +29,15 @@ flowchart TB
     Server["server.rs<br/>HTTPS API"]
     Client["client.rs<br/>pinned-TLS client"]
     Node["node.rs<br/>sessions, accept flow, events"]
+    Transfer["transfer.rs + chunk.rs<br/>parallel chunks, resume, orchestrator"]
+    Ext["ext_server.rs<br/>Fling fast-mode API"]
+    Connect["qr.rs + connection.rs<br/>QR descriptor, hotspot state machine"]
+    Device["sync.rs · history.rs · settings.rs<br/>Stage 4 device features"]
+    Node --> Transfer
+    Transfer --> Ext
+    Ext --> Server
+    Connect --> Node
+    Device --> Node
     Model --> Server
     Model --> Client
     Crypto --> Server
@@ -90,12 +102,58 @@ sequenceDiagram
   the partial file and returns 422.
 - Identity keys are written mode `0600`.
 
+## Fast mode (Stage 2, implemented)
+
+When both peers advertise Fling capability, files travel over
+`/api/fling/v1/*` instead of the standard upload endpoint: chunked, parallel,
+resumable, and checksum-verified per file. A standard LocalSend peer simply
+uses `POST /upload`; the orchestrator picks the path per peer.
+
+Resume state lives on both sides (`<download>/<session>/manifest.json` and
+`<data>/outgoing/<key>.json`, mode 0600) so either process can restart. Chunk
+bitmaps are flushed at most every 250 ms, forced at session end.
+
+## Connection flow (Stage 3, implemented)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> StartingHotspot: start(descriptor, supported)
+  Idle --> SameWifiFallback: start(descriptor, not supported)
+  StartingHotspot --> WaitingForPeers: hotspot_ready
+  StartingHotspot --> SameWifiFallback: hotspot_failed
+  WaitingForPeers --> PeerJoined: peer_joined
+  PeerJoined --> WaitingForPeers: last peer_left (window restarts)
+  WaitingForPeers --> SameWifiFallback: join timeout
+  WaitingForPeers --> SameWifiFallback: give_up
+```
+
+QR payloads are `fling://connect/<base64url(json)>.<tag>`, where the tag is
+`sha256("fling-qr-v1:" || json)[..16]`. The tag catches corruption and casual
+edits; authenticity comes from the TLS fingerprint inside the payload, which
+the client pins. Expiry is checked by the scanning device. The join token is
+carried but **not yet enforced** by the host server.
+
+## Device features (Stage 4, implemented in core)
+
+* `sync.rs` — scan a folder, apply ignore rules, diff against a remote index,
+  produce a plan with Skip/Overwrite/Rename conflict handling and a metered
+  gate. One-way and non-destructive: nothing is deleted.
+* `history.rs` — SQLite metadata (no file contents, no paths), newest-first
+  listing, filename search, per-direction completed-byte totals, retention
+  pruning.
+* `settings.rs` — JSON at `<data_dir>/settings.json`, atomic write, mode 0600,
+  validation, corrupt files quarantined as `.json.corrupt`.
+
+The Tauri/UI layer still has to call these; see the Stage 4 report for the
+remaining wiring.
+
 ## Not built yet (tracked per stage)
 
 | Area | Stage |
 |---|---|
-| Parallel chunked uploads, resume manifests, multi-recipient orchestrator | 2 |
-| Hotspot / QR / Wi-Fi-specifier join | 3 |
-| Media + app indexing, folder sync, history DB, share sheet | 4 |
+| ~~Parallel chunked uploads, resume manifests, multi-recipient orchestrator~~ | 2 (built) |
+| ~~Hotspot / QR / Wi-Fi-specifier join~~ | 3 (core built, native code uncompiled) |
+| ~~Media + app indexing, folder sync, history DB, share sheet~~ | 4 (core built, native code uncompiled) |
 | Design system, Storybook, screens, Playwright | 5 |
 | Tauri integration, installers, CI release artifacts | 6 |

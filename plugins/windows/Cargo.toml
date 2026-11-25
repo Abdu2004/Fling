@@ -1,0 +1,24 @@
+[package]
+name = "fling-windows"
+description = "Fling Windows native helpers: mobile hotspot, firewall rules"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thiserror = "2"
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Networking_NetworkOperators",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+# Nothing: the crate fails fast at compile time on other platforms.

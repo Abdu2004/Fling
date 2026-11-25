@@ -11,7 +11,18 @@
 - Fling fast-mode capability advertisement in device info.
 - CLI harness (`serve`, `discover`, `send`) and a 35-test suite.
 - Brand palette and generated Windows/Android/web icons from the supplied logo.
+- Fast mode: chunked parallel transfers with per-peer connection pooling,
+  resume manifests on both sides, pause/resume/cancel and multi-recipient
+  sessions.
+- QR connection descriptors (`fling://connect/…`) with integrity tags and
+  fingerprint pinning, plus the hotspot/same-Wi-Fi connection state machine.
+- Folder sync planning (ignore rules, Skip/Overwrite/Rename conflicts, metered
+  gate), SQLite transfer history and atomic JSON settings.
+- Android Kotlin scaffolds (hotspot, Wi-Fi join, MediaStore, share sheet,
+  foreground service) and a Windows tethering/firewall crate — reviewed but
+  **not compiled** (no SDKs on the build host).
 
 ### Not yet
-- Parallel chunked transfers, resume, multi-recipient (Stage 2).
-- Hotspot/QR/Wi-Fi join, media indexing, folder sync, UI, apps, installers.
+- UI, Tauri shell, installers and CI release artifacts (Stages 5–6).
+- Compiled/verified native hotspot code; real-device and LocalSend interop tests.
+- Host-side enforcement of the QR join token.

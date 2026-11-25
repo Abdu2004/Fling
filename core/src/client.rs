@@ -1,15 +1,18 @@
 //! HTTPS client for the LocalSend v2 upload API, pinning the peer certificate
 //! fingerprint (spec §2). Works against reference LocalSend peers too.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
+use hyper::client::conn::http1::SendRequest;
 use hyper::{Method, Request, StatusCode};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tracing::debug;
@@ -19,7 +22,38 @@ use crate::error::{FlingError, Result};
 use crate::model::{DeviceInfo, FileDto, PrepareUploadRequest, PrepareUploadResponse, Protocol};
 use crate::{server::API_PREFIX, util::sanitize_filename};
 
-/// A connection to one peer. Cheap to clone; holds no live socket.
+/// File descriptor for the fast-mode handshake.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtFile {
+    pub id: String,
+    pub file_name: String,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtHandshakeResponse {
+    pub session_id: String,
+    pub chunk_size: u64,
+    pub files: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtStatus {
+    pub chunk_size: u64,
+    pub chunks: String,
+    pub completed: bool,
+    pub size: u64,
+}
+
+type PooledSender = SendRequest<Full<Bytes>>;
+
+/// A connection to one peer. Cloning shares the keep-alive connection pool, so
+/// parallel workers reuse TLS sessions instead of handshaking per chunk.
 #[derive(Clone)]
 pub struct PeerClient {
     host: String,
@@ -28,6 +62,7 @@ pub struct PeerClient {
     expected_fingerprint: Option<String>,
     tls: Arc<rustls::ClientConfig>,
     timeout: Duration,
+    pool: Arc<tokio::sync::Mutex<Vec<PooledSender>>>,
 }
 
 impl PeerClient {
@@ -39,6 +74,7 @@ impl PeerClient {
             expected_fingerprint: None,
             tls: Arc::new(Identity::insecure_client_config()?),
             timeout: Duration::from_secs(30),
+            pool: Arc::new(tokio::sync::Mutex::new(Vec::new())),
         })
     }
 
@@ -125,7 +161,9 @@ impl PeerClient {
             urlencode(file_id),
             urlencode(token)
         );
-        let (status, bytes) = self.request(Method::POST, &path, Some(data)).await?;
+        let (status, bytes) = self
+            .request_with_timeout(Self::DATA_TIMEOUT, Method::POST, &path, Some(data))
+            .await?;
         match status {
             StatusCode::OK => Ok(()),
             StatusCode::BAD_REQUEST => Err(FlingError::BadRequest(
@@ -180,17 +218,185 @@ impl PeerClient {
         Ok(prepared.session_id)
     }
 
+    /// Fast-mode handshake: metadata in, session + per-file tokens out.
+    pub async fn ext_handshake(
+        &self,
+        me: &DeviceInfo,
+        files: Vec<ExtFile>,
+        chunk_size: u64,
+    ) -> Result<ExtHandshakeResponse> {
+        let body = serde_json::to_vec(&serde_json::json!({
+            "info": me,
+            "chunkSize": chunk_size,
+            "files": files,
+        }))?;
+        let (status, bytes) = self
+            .request_with_timeout(
+                Duration::from_secs(180),
+                Method::POST,
+                &format!("{}/handshake", crate::ext_server::EXT_PREFIX),
+                Some(body),
+            )
+            .await?;
+        match status {
+            StatusCode::OK => Ok(serde_json::from_slice(&bytes)?),
+            StatusCode::BAD_REQUEST => Err(FlingError::BadRequest(
+                "receiver rejected the handshake".into(),
+            )),
+            StatusCode::FORBIDDEN => Err(FlingError::Forbidden("receiver declined".into())),
+            StatusCode::CONFLICT => Err(FlingError::Conflict(
+                "receiver is busy with another session".into(),
+            )),
+            other => Err(FlingError::Protocol(format!(
+                "handshake returned {other}: {}",
+                String::from_utf8_lossy(&bytes)
+            ))),
+        }
+    }
+
+    /// Which chunks the receiver already has (used to resume).
+    pub async fn ext_status(
+        &self,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+    ) -> Result<ExtStatus> {
+        let path = format!(
+            "{}/status?sessionId={}&fileId={}&token={}",
+            crate::ext_server::EXT_PREFIX,
+            urlencode(session_id),
+            urlencode(file_id),
+            urlencode(token)
+        );
+        let (status, bytes) = self.request(Method::GET, &path, None).await?;
+        match status {
+            StatusCode::OK => Ok(serde_json::from_slice(&bytes)?),
+            StatusCode::FORBIDDEN => Err(FlingError::Forbidden(
+                "session expired or token invalid".into(),
+            )),
+            other => Err(FlingError::Protocol(format!(
+                "status returned {other}: {}",
+                String::from_utf8_lossy(&bytes)
+            ))),
+        }
+    }
+
+    pub async fn ext_chunk(
+        &self,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        index: u64,
+        data: Vec<u8>,
+    ) -> Result<()> {
+        let path = format!(
+            "{}/chunk?sessionId={}&fileId={}&token={}&index={index}",
+            crate::ext_server::EXT_PREFIX,
+            urlencode(session_id),
+            urlencode(file_id),
+            urlencode(token)
+        );
+        let (status, bytes) = self
+            .request_with_timeout(Duration::from_secs(300), Method::POST, &path, Some(data))
+            .await?;
+        match status {
+            StatusCode::OK => Ok(()),
+            StatusCode::FORBIDDEN => Err(FlingError::Forbidden(
+                "chunk rejected: expired session or bad token".into(),
+            )),
+            StatusCode::BAD_REQUEST => Err(FlingError::BadRequest(format!(
+                "chunk rejected: {}",
+                String::from_utf8_lossy(&bytes)
+            ))),
+            other => Err(FlingError::Protocol(format!("chunk returned {other}"))),
+        }
+    }
+
+    /// Verify and move the assembled file into place. Returns its path.
+    pub async fn ext_finalize(
+        &self,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+    ) -> Result<String> {
+        let path = format!(
+            "{}/finalize?sessionId={}&fileId={}&token={}",
+            crate::ext_server::EXT_PREFIX,
+            urlencode(session_id),
+            urlencode(file_id),
+            urlencode(token)
+        );
+        let (status, bytes) = self
+            .request_with_timeout(Self::DATA_TIMEOUT, Method::POST, &path, None)
+            .await?;
+        match status {
+            StatusCode::OK => {
+                let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+                Ok(value["path"].as_str().unwrap_or_default().to_string())
+            }
+            StatusCode::UNPROCESSABLE_ENTITY => Err(FlingError::ChecksumMismatch(
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )),
+            StatusCode::CONFLICT => Err(FlingError::Conflict(
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )),
+            other => Err(FlingError::Protocol(format!(
+                "finalize returned {other}: {}",
+                String::from_utf8_lossy(&bytes)
+            ))),
+        }
+    }
+
+    pub async fn ext_cancel(&self, session_id: &str) -> Result<()> {
+        let (status, bytes) = self
+            .request(
+                Method::POST,
+                &format!(
+                    "{}/cancel?sessionId={}",
+                    crate::ext_server::EXT_PREFIX,
+                    urlencode(session_id)
+                ),
+                None,
+            )
+            .await?;
+        if status == StatusCode::OK {
+            Ok(())
+        } else {
+            Err(FlingError::Protocol(format!(
+                "cancel returned {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            )))
+        }
+    }
+
     async fn request(
         &self,
         method: Method,
         path_and_query: &str,
         body: Option<Vec<u8>>,
     ) -> Result<(StatusCode, Vec<u8>)> {
+        self.request_with_timeout(self.timeout, method, path_and_query, body)
+            .await
+    }
+
+    /// Like `request`, but with an explicit deadline. Hash verification of a
+    /// multi-GB file legitimately takes minutes, so finalize and whole-body
+    /// uploads must not share the 30s metadata deadline.
+    async fn request_with_timeout(
+        &self,
+        timeout: Duration,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<(StatusCode, Vec<u8>)> {
         let fut = self.request_inner(method, path_and_query, body);
-        tokio::time::timeout(self.timeout, fut)
+        tokio::time::timeout(timeout, fut)
             .await
             .map_err(|_| FlingError::Network("request timed out".into()))?
     }
+
+    /// Long deadline for requests that move file bytes or hash them.
+    const DATA_TIMEOUT: Duration = Duration::from_secs(1800);
 
     async fn request_inner(
         &self,
@@ -198,52 +404,6 @@ impl PeerClient {
         path_and_query: &str,
         body: Option<Vec<u8>>,
     ) -> Result<(StatusCode, Vec<u8>)> {
-        let addr: SocketAddr = format!("{}:{}", self.host, self.port)
-            .parse()
-            .map_err(|_| {
-                FlingError::Network(format!("bad peer address {}:{}", self.host, self.port))
-            })?;
-        let tcp = TcpStream::connect(addr)
-            .await
-            .map_err(|e| FlingError::Network(format!("connect to {addr} failed: {e}")))?;
-        tcp.set_nodelay(true).ok();
-
-        let (status, bytes) = match self.protocol {
-            Protocol::Https => {
-                let connector = TlsConnector::from(self.tls.clone());
-                let server_name = ServerName::try_from(self.host.clone())
-                    .map_err(|e| FlingError::Tls(format!("bad server name: {e}")))?;
-                let tls = connector
-                    .connect(server_name, tcp)
-                    .await
-                    .map_err(|e| FlingError::Tls(format!("TLS handshake failed: {e}")))?;
-                if let Some(expected) = &self.expected_fingerprint {
-                    crypto::verify_peer_fingerprint(tls.get_ref().1.peer_certificates(), expected)?;
-                }
-                Self::drive(tls, method, path_and_query, body).await?
-            }
-            Protocol::Http => Self::drive(tcp, method, path_and_query, body).await?,
-        };
-        debug!(%status, path = path_and_query, "peer responded");
-        Ok((status, bytes))
-    }
-
-    async fn drive<I>(
-        io: I,
-        method: Method,
-        path_and_query: &str,
-        body: Option<Vec<u8>>,
-    ) -> Result<(StatusCode, Vec<u8>)>
-    where
-        I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    {
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
-            .await
-            .map_err(|e| FlingError::Network(e.to_string()))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-
         let mut builder = Request::builder()
             .method(method)
             .uri(path_and_query)
@@ -254,6 +414,8 @@ impl PeerClient {
         let req = builder
             .body(Full::new(Bytes::from(body.unwrap_or_default())))
             .map_err(|e| FlingError::BadRequest(e.to_string()))?;
+
+        let mut sender = self.checkout().await?;
         let resp = sender
             .send_request(req)
             .await
@@ -266,7 +428,69 @@ impl PeerClient {
             .map_err(|e| FlingError::Network(e.to_string()))?
             .to_bytes()
             .to_vec();
+        debug!(%status, path = path_and_query, "peer responded");
+        // Return the connection to the pool only if it is still usable.
+        if sender.is_ready() {
+            self.pool.lock().await.push(sender);
+        }
         Ok((status, bytes))
+    }
+
+    /// Take a live pooled connection or open a fresh one.
+    async fn checkout(&self) -> Result<PooledSender> {
+        {
+            let mut pool = self.pool.lock().await;
+            while let Some(sender) = pool.pop() {
+                if sender.is_ready() {
+                    return Ok(sender);
+                }
+            }
+        }
+        self.connect().await
+    }
+
+    async fn connect(&self) -> Result<PooledSender> {
+        let addr: SocketAddr = format!("{}:{}", self.host, self.port)
+            .parse()
+            .map_err(|_| {
+                FlingError::Network(format!("bad peer address {}:{}", self.host, self.port))
+            })?;
+        let tcp = TcpStream::connect(addr)
+            .await
+            .map_err(|e| FlingError::Network(format!("connect to {addr} failed: {e}")))?;
+        tcp.set_nodelay(true).ok();
+
+        let sender = match self.protocol {
+            Protocol::Https => {
+                let connector = TlsConnector::from(self.tls.clone());
+                let server_name = ServerName::try_from(self.host.clone())
+                    .map_err(|e| FlingError::Tls(format!("bad server name: {e}")))?;
+                let tls = connector
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|e| FlingError::Tls(format!("TLS handshake failed: {e}")))?;
+                if let Some(expected) = &self.expected_fingerprint {
+                    crypto::verify_peer_fingerprint(tls.get_ref().1.peer_certificates(), expected)?;
+                }
+                let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+                    .await
+                    .map_err(|e| FlingError::Network(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+            }
+            Protocol::Http => {
+                let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+                    .await
+                    .map_err(|e| FlingError::Network(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+            }
+        };
+        Ok(sender)
     }
 }
 
