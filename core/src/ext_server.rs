@@ -62,6 +62,7 @@ struct ExtState {
 const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
 
 pub fn router(node: Arc<Node>) -> Router {
+    let guard_node = node.clone();
     let state = ExtState {
         node,
         file_locks: Arc::new(Mutex::new(HashMap::new())),
@@ -76,6 +77,10 @@ pub fn router(node: Arc<Node>) -> Router {
         )
         .route(&format!("{EXT_PREFIX}/finalize"), post(finalize))
         .route(&format!("{EXT_PREFIX}/cancel"), post(cancel))
+        .layer(axum::middleware::from_fn_with_state(
+            guard_node,
+            crate::server::require_join_token,
+        ))
         .with_state(state)
 }
 

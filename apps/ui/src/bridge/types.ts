@@ -38,7 +38,11 @@ export interface FlingBridge {
   /** Native folder picker for sync. */
   pickFolder(): Promise<string | null>;
 
-  send(deviceId: string, files: FileToSend[]): Promise<Transfer>;
+  send(
+    deviceId: string,
+    files: FileToSend[],
+    joinToken?: string,
+  ): Promise<Transfer>;
   pauseTransfer(id: string): Promise<void>;
   resumeTransfer(id: string): Promise<void>;
   cancelTransfer(id: string): Promise<void>;

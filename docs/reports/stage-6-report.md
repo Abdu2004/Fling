@@ -170,8 +170,9 @@ tested.
 * **Sync is not usable from the UI.** `start_sync` needs a peer id the UI never
   sends; plans use an empty remote index, so every file appears new. The core
   lacks remote-folder indexing.
-* **QR join tokens are still not enforced** by the server; Stage 3's gap is
-  unchanged.
+* **The join-token gate is wired but not surfaced.** Core rejects unsigned
+  uploads when a token is configured and `send` accepts an optional
+  `joinToken`, but settings cannot set a token and there is no QR scanner.
 * **Alias changes require a restart**, since the node's config is immutable
   while running. The UI is told this via an error event.
 * **The native dialog is not interactively tested.** The commands link and

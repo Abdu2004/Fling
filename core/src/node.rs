@@ -105,6 +105,14 @@ pub struct Node {
 
 impl Node {
     pub fn new(config: NodeConfig) -> Result<Self> {
+        if let Some(token) = &config.join_token {
+            if token.len() < crate::qr::MIN_TOKEN_LEN {
+                return Err(FlingError::BadRequest(format!(
+                    "join token must be at least {} characters",
+                    crate::qr::MIN_TOKEN_LEN
+                )));
+            }
+        }
         std::fs::create_dir_all(&config.data_dir)?;
         std::fs::create_dir_all(&config.download_dir)?;
         let identity = Identity::load_or_create(&config.data_dir, config.alias.clone())?;
@@ -327,6 +335,16 @@ mod tests {
             preview: None,
             metadata: None,
         }
+    }
+
+    #[test]
+    fn short_join_tokens_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = NodeConfig::default()
+            .with_dirs(dir.path())
+            .with_port(0)
+            .with_join_token("too-short");
+        assert!(Node::new(config).is_err());
     }
 
     #[test]

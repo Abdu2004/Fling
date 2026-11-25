@@ -82,19 +82,61 @@ pub async fn serve(node: Arc<Node>) -> Result<RunningServer> {
     Ok(RunningServer { local_addr, node })
 }
 
+/// Header carrying the QR join token on every upload request.
+pub const JOIN_TOKEN_HEADER: &str = "x-fling-join-token";
+
 pub fn router(node: Arc<Node>) -> Router {
-    let ext = crate::ext_server::router(node.clone());
-    Router::new()
-        .route(&format!("{API_PREFIX}/register"), post(register))
-        .route(&format!("{API_PREFIX}/info"), get(info))
+    let uploads = Router::new()
         .route(
             &format!("{API_PREFIX}/prepare-upload"),
             post(prepare_upload),
         )
         .route(&format!("{API_PREFIX}/upload"), post(upload))
         .route(&format!("{API_PREFIX}/cancel"), post(cancel))
+        .layer(axum::middleware::from_fn_with_state(
+            node.clone(),
+            require_join_token,
+        ))
+        .with_state(AppState { node: node.clone() });
+    let ext = crate::ext_server::router(node.clone());
+    Router::new()
+        .route(&format!("{API_PREFIX}/register"), post(register))
+        .route(&format!("{API_PREFIX}/info"), get(info))
         .with_state(AppState { node })
+        .merge(uploads)
         .merge(ext)
+}
+
+/// Reject upload requests that do not carry the configured QR join token.
+/// `/register` and `/info` stay open so the device remains discoverable and
+/// the sender can read its descriptor before joining.
+pub(crate) async fn require_join_token(
+    State(node): State<Arc<Node>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Some(required) = node.config.join_token.as_deref() {
+        let provided = req
+            .headers()
+            .get(JOIN_TOKEN_HEADER)
+            .and_then(|value| value.to_str().ok());
+        if !matches!(provided, Some(value) if constant_time_eq(value, required)) {
+            return (StatusCode::UNAUTHORIZED, "join token required").into_response();
+        }
+    }
+    next.run(req).await
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Error type whose body and status follow the spec's error table.

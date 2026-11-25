@@ -141,6 +141,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = SendOptions {
         parallelism: args.parallel,
         chunk_size: args.chunk_kb * 1024,
+        ..Default::default()
     };
 
     // Force the standard fallback by hiding the Fling capability.

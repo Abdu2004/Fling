@@ -78,6 +78,8 @@ impl SendFile {
 pub struct SendOptions {
     pub parallelism: usize,
     pub chunk_size: u64,
+    /// QR join token for receivers that require one.
+    pub join_token: Option<String>,
 }
 
 impl Default for SendOptions {
@@ -85,6 +87,7 @@ impl Default for SendOptions {
         Self {
             parallelism: 4,
             chunk_size: DEFAULT_CHUNK_SIZE,
+            join_token: None,
         }
     }
 }
@@ -96,6 +99,7 @@ impl SendOptions {
         Ok(Self {
             parallelism,
             chunk_size,
+            join_token: self.join_token.clone(),
         })
     }
 }
@@ -265,10 +269,26 @@ impl Orchestrator {
         files: Vec<SendFile>,
         opts: SendOptions,
     ) -> Result<String> {
+        self.send_with_join_token(peer, addr, files, opts, None)
+    }
+
+    /// Like [`Orchestrator::send`], but carries the receiver's QR join token.
+    /// Receivers that enabled a token reject uploads without it.
+    pub fn send_with_join_token(
+        &self,
+        peer: DeviceInfo,
+        addr: SocketAddr,
+        files: Vec<SendFile>,
+        opts: SendOptions,
+        join_token: Option<String>,
+    ) -> Result<String> {
         if files.is_empty() {
             return Err(FlingError::BadRequest("no files to send".into()));
         }
-        let opts = opts.validated()?;
+        let opts = SendOptions {
+            join_token,
+            ..opts.validated()?
+        };
         let total = files
             .iter()
             .map(|f| std::fs::metadata(&f.path).map(|m| m.len()).unwrap_or(0))
@@ -425,6 +445,10 @@ async fn run_session(
 
     let client =
         PeerClient::from_device(&peer, addr)?.with_pinned_fingerprint(peer.fingerprint.clone());
+    let client = match opts.join_token.clone() {
+        Some(token) => client.with_join_token(token),
+        None => client,
+    };
 
     let emitter = ProgressEmitter::start(control.clone(), events.clone());
     let result = if peer.supports_fast_mode() {
@@ -880,6 +904,7 @@ mod tests {
         let o = SendOptions {
             parallelism: 0,
             chunk_size: 1,
+            ..Default::default()
         }
         .validated()
         .unwrap();
@@ -888,6 +913,7 @@ mod tests {
         let o = SendOptions {
             parallelism: 999,
             chunk_size: u64::MAX,
+            ..Default::default()
         }
         .validated()
         .unwrap();

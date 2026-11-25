@@ -72,6 +72,66 @@ async fn two_nodes_transfer_a_file_with_matching_hash() {
     assert_eq!(received, payload);
 }
 
+const JOIN_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+#[tokio::test]
+async fn join_token_gates_both_upload_channels() {
+    let a_dir = tempfile::tempdir().unwrap();
+    let b_dir = tempfile::tempdir().unwrap();
+    let pb = free_port();
+    let a = make_node(a_dir.path(), "Sender", free_port(), false);
+    let mut config = NodeConfig::default()
+        .with_alias("Receiver")
+        .with_dirs(b_dir.path())
+        .with_port(pb)
+        .with_join_token(JOIN_TOKEN);
+    config.bind_addr = SocketAddr::from(([127, 0, 0, 1], pb));
+    config.auto_accept = true;
+    config.accept_timeout = Duration::from_secs(3);
+    let b: Arc<Node> = Arc::new(Node::new(config).unwrap());
+    spawn(&b).await;
+
+    // Standard LocalSend channel: metadata is refused without the header.
+    let unsigned = PeerClient::new("127.0.0.1", pb, Protocol::Https)
+        .unwrap()
+        .with_pinned_fingerprint(b.fingerprint());
+    let err = unsigned
+        .send_file(&a.device_info(), "denied.txt", b"nope".to_vec())
+        .await
+        .expect_err("missing join token must be rejected");
+    assert!(
+        matches!(err, fling_core::FlingError::Unauthorized(_)),
+        "unexpected error: {err:?}"
+    );
+
+    let signed = PeerClient::new("127.0.0.1", pb, Protocol::Https)
+        .unwrap()
+        .with_pinned_fingerprint(b.fingerprint())
+        .with_join_token(JOIN_TOKEN);
+    signed
+        .send_file(&a.device_info(), "allowed.txt", b"hello".to_vec())
+        .await
+        .expect("matching join token is accepted");
+
+    // Fast channel: same gate on handshake.
+    let err = unsigned
+        .ext_handshake(&a.device_info(), vec![], 512 * 1024)
+        .await
+        .expect_err("fast handshake must be rejected without the token");
+    assert!(
+        matches!(err, fling_core::FlingError::Unauthorized(_)),
+        "unexpected error: {err:?}"
+    );
+    let err = signed
+        .ext_handshake(&a.device_info(), vec![], 512 * 1024)
+        .await
+        .expect_err("empty handshake is a bad request");
+    assert!(
+        matches!(err, fling_core::FlingError::BadRequest(_)),
+        "the signed request passed the token gate: {err:?}"
+    );
+}
+
 #[tokio::test]
 async fn unknown_device_requires_accept_and_emits_event() {
     let a_dir = tempfile::tempdir().unwrap();

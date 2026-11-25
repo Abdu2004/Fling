@@ -36,7 +36,11 @@ export interface AppState {
   stopReceiving: () => Promise<void>;
   pickFiles: () => Promise<FileToSend[]>;
   pickFolder: () => Promise<string | null>;
-  sendTo: (deviceId: string, files: FileToSend[]) => Promise<boolean>;
+  sendTo: (
+    deviceId: string,
+    files: FileToSend[],
+    joinToken?: string,
+  ) => Promise<boolean>;
   pauseTransfer: (id: string) => Promise<void>;
   resumeTransfer: (id: string) => Promise<void>;
   cancelTransfer: (id: string) => Promise<void>;
@@ -160,9 +164,9 @@ export function createAppStore(bridge: FlingBridge) {
       }
     },
 
-    sendTo: async (deviceId, files) => {
+    sendTo: async (deviceId, files, joinToken) => {
       try {
-        await bridge.send(deviceId, files);
+        await bridge.send(deviceId, files, joinToken);
         set({ route: "transfers" });
         return true;
       } catch (error) {

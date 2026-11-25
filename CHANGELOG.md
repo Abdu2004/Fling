@@ -35,10 +35,11 @@
 - Native file/folder dialogs in the desktop shell, plus a two-instance
   integration test that transfers 1 MiB over real TLS through `send_paths`.
 - GitHub Actions workflow for Rust, UI and the Linux bundle (not yet run).
+- QR join-token enforcement: upload routes require `x-fling-join-token` when a
+  token is configured, and the client/orchestrator sends it.
 
 ### Not yet
 - Windows/macOS/Android packaging and signing; release (non-debug) installers.
-- Enforced QR join tokens, native file dialogs, and usable folder sync from UI.
+- Usable folder sync from the UI, and a UI path that sets or scans join tokens.
 - Storybook, Playwright and a browser-based visual pass.
 - Compiled/verified native hotspot code; real-device and LocalSend interop tests.
-- Host-side enforcement of the QR join token.

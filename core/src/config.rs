@@ -31,6 +31,9 @@ pub struct NodeConfig {
     pub max_sessions: usize,
     /// How long an unknown device's request waits for a user decision.
     pub accept_timeout: std::time::Duration,
+    /// QR join token. When set, every upload endpoint requires the client to
+    /// send it in the `x-fling-join-token` header.
+    pub join_token: Option<String>,
 }
 
 impl Default for NodeConfig {
@@ -53,6 +56,7 @@ impl Default for NodeConfig {
             trusted_devices: HashSet::new(),
             max_sessions: 16,
             accept_timeout: std::time::Duration::from_secs(45),
+            join_token: None,
         }
     }
 }
@@ -73,6 +77,12 @@ impl NodeConfig {
 
     pub fn with_alias(mut self, alias: impl Into<String>) -> Self {
         self.alias = alias.into();
+        self
+    }
+
+    /// Require this QR token on upload requests.
+    pub fn with_join_token(mut self, token: impl Into<String>) -> Self {
+        self.join_token = Some(token.into());
         self
     }
 }

@@ -60,6 +60,7 @@ pub struct PeerClient {
     port: u16,
     protocol: Protocol,
     expected_fingerprint: Option<String>,
+    join_token: Option<String>,
     tls: Arc<rustls::ClientConfig>,
     timeout: Duration,
     pool: Arc<tokio::sync::Mutex<Vec<PooledSender>>>,
@@ -72,6 +73,7 @@ impl PeerClient {
             port,
             protocol,
             expected_fingerprint: None,
+            join_token: None,
             tls: Arc::new(Identity::insecure_client_config()?),
             timeout: Duration::from_secs(30),
             pool: Arc::new(tokio::sync::Mutex::new(Vec::new())),
@@ -91,6 +93,12 @@ impl PeerClient {
 
     pub fn with_pinned_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
         self.expected_fingerprint = Some(fingerprint.into());
+        self
+    }
+
+    /// Send the QR join token on every request to a receiver that requires it.
+    pub fn with_join_token(mut self, token: impl Into<String>) -> Self {
+        self.join_token = Some(token.into());
         self
     }
 
@@ -172,6 +180,7 @@ impl PeerClient {
             StatusCode::UNPROCESSABLE_ENTITY => Err(FlingError::ChecksumMismatch(
                 String::from_utf8_lossy(&bytes).into_owned(),
             )),
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
             StatusCode::FORBIDDEN => Err(FlingError::Forbidden(
                 "invalid token or session expired".into(),
             )),
@@ -243,6 +252,7 @@ impl PeerClient {
             StatusCode::BAD_REQUEST => Err(FlingError::BadRequest(
                 "receiver rejected the handshake".into(),
             )),
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
             StatusCode::FORBIDDEN => Err(FlingError::Forbidden("receiver declined".into())),
             StatusCode::CONFLICT => Err(FlingError::Conflict(
                 "receiver is busy with another session".into(),
@@ -271,6 +281,7 @@ impl PeerClient {
         let (status, bytes) = self.request(Method::GET, &path, None).await?;
         match status {
             StatusCode::OK => Ok(serde_json::from_slice(&bytes)?),
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
             StatusCode::FORBIDDEN => Err(FlingError::Forbidden(
                 "session expired or token invalid".into(),
             )),
@@ -301,6 +312,7 @@ impl PeerClient {
             .await?;
         match status {
             StatusCode::OK => Ok(()),
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
             StatusCode::FORBIDDEN => Err(FlingError::Forbidden(
                 "chunk rejected: expired session or bad token".into(),
             )),
@@ -334,6 +346,7 @@ impl PeerClient {
                 let value: serde_json::Value = serde_json::from_slice(&bytes)?;
                 Ok(value["path"].as_str().unwrap_or_default().to_string())
             }
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
             StatusCode::UNPROCESSABLE_ENTITY => Err(FlingError::ChecksumMismatch(
                 String::from_utf8_lossy(&bytes).into_owned(),
             )),
@@ -408,6 +421,9 @@ impl PeerClient {
             .method(method)
             .uri(path_and_query)
             .header("host", "fling.local");
+        if let Some(token) = &self.join_token {
+            builder = builder.header(crate::server::JOIN_TOKEN_HEADER, token);
+        }
         if body.is_some() {
             builder = builder.header("content-type", "application/json");
         }

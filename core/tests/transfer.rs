@@ -176,12 +176,68 @@ async fn parallel_fast_transfer_matches_hash() {
             SendOptions {
                 parallelism: 4,
                 chunk_size: 512 * 1024,
+                ..Default::default()
             },
         )
         .unwrap();
     let state = orch.wait(&id, Duration::from_secs(60)).await.unwrap();
     assert_eq!(state, SessionState::Done, "snapshot: {:?}", orch.sessions());
     let received = wait_file(dst_dir.path(), "big.bin").await;
+    assert_eq!(sha(&received), digest);
+}
+
+#[tokio::test]
+async fn orchestrator_forwards_the_join_token() {
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    let src_dir = tempfile::tempdir().unwrap();
+    let dst_dir = tempfile::tempdir().unwrap();
+    let send_dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let mut config = NodeConfig::default()
+        .with_alias("Locked")
+        .with_dirs(dst_dir.path())
+        .with_port(port)
+        .with_join_token(TOKEN);
+    config.bind_addr = SocketAddr::from(([127, 0, 0, 1], port));
+    config.auto_accept = true;
+    let receiver: Arc<Node> = Node::new(config).unwrap().into();
+    spawn(&receiver).await;
+    let sender = make_node(send_dir.path(), "Sender", free_port(), true);
+    let orch = Orchestrator::new(sender.clone());
+
+    let file = src_dir.path().join("token.bin");
+    let digest = write_random(&file, 256 * 1024);
+    let peer = receiver.device_info();
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let opts = SendOptions {
+        parallelism: 2,
+        chunk_size: 64 * 1024,
+        ..Default::default()
+    };
+
+    let denied = orch
+        .send(
+            peer.clone(),
+            addr,
+            vec![SendFile::new(&file).unwrap()],
+            opts.clone(),
+        )
+        .unwrap();
+    let state = orch.wait(&denied, Duration::from_secs(10)).await.unwrap();
+    assert_eq!(state, SessionState::Failed, "unsigned send must be refused");
+
+    let allowed = orch
+        .send_with_join_token(
+            peer,
+            addr,
+            vec![SendFile::new(&file).unwrap()],
+            opts,
+            Some(TOKEN.to_string()),
+        )
+        .unwrap();
+    let state = orch.wait(&allowed, Duration::from_secs(30)).await.unwrap();
+    assert_eq!(state, SessionState::Done, "snapshot: {:?}", orch.sessions());
+    let received = wait_file(dst_dir.path(), "token.bin").await;
     assert_eq!(sha(&received), digest);
 }
 
@@ -202,6 +258,7 @@ async fn transfer_resumes_after_connection_is_killed() {
     let opts = SendOptions {
         parallelism: 2,
         chunk_size: 512 * 1024,
+        ..Default::default()
     };
 
     // Kill the connection after ~6 MiB have flowed.
@@ -270,6 +327,7 @@ async fn one_sender_to_four_receivers_plus_a_fifth_mid_transfer() {
     let opts = SendOptions {
         parallelism: 2,
         chunk_size: 512 * 1024,
+        ..Default::default()
     };
 
     let mut ids = Vec::new();
@@ -329,6 +387,7 @@ async fn cancelling_one_recipient_leaves_the_others_alone() {
     let opts = SendOptions {
         parallelism: 1,
         chunk_size: 64 * 1024,
+        ..Default::default()
     };
 
     let id_a = orch
@@ -373,6 +432,7 @@ async fn pause_stops_progress_and_resume_finishes() {
     let opts = SendOptions {
         parallelism: 1,
         chunk_size: 64 * 1024,
+        ..Default::default()
     };
     let id = orch
         .send(

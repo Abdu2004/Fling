@@ -150,6 +150,7 @@ async fn qr_descriptor_drives_a_pinned_transfer() {
             SendOptions {
                 parallelism: 4,
                 chunk_size: 256 * 1024,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -225,6 +226,7 @@ async fn sync_plan_sends_changed_files_and_renames_conflicts() {
             SendOptions {
                 parallelism: 2,
                 chunk_size: 256 * 1024,
+                ..Default::default()
             },
         )
         .unwrap();

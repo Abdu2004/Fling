@@ -30,10 +30,15 @@ unverified** (no Android SDK, no Windows toolchain, single Linux host).
 
 **Security model:** the tag detects corruption and casual editing. It is not a
 MAC — there is no shared secret before pairing. The actual authentication is
-the certificate fingerprint in the payload, pinned by the joining client. The
-join token is carried for a future host-side gate but **is not enforced by the
-server today**; this is recorded as a limitation rather than implied
-otherwise.
+the certificate fingerprint in the payload, pinned by the joining client.
+
+**Join token enforcement (added after this stage):** when `NodeConfig` carries
+a `join_token`, every upload route (`prepare-upload`, `upload`, `cancel`, and
+the whole `/api/fling/v1` fast channel) rejects requests without a matching
+`x-fling-join-token` header (constant-time compare, `401`). `/register` and
+`/info` stay open so the device is still discoverable. `PeerClient` and
+`Orchestrator::send_with_join_token` attach the header. The UI has no QR
+scanner yet, so nothing in the app sets the host token automatically.
 
 ### `core/src/connection.rs`
 
@@ -144,8 +149,9 @@ TEST_EXIT=0
   call and `SetProfiles` typing are best-effort; expect build fixes.
 * **No QR camera scan.** Encoding/parsing is tested; scanning is a UI concern
   for Stage 5.
-* **Join token not enforced** by the host server; it is currently a
-  correlation id.
+* **No UI path sets or supplies the join token.** The core gate and client
+  header are tested, but the desktop settings screen has no token field and
+  the app cannot scan a QR code yet.
 * **No real Wi-Fi link.** All transfers ran on loopback.
 * **No LocalSend interop** with a real LocalSend client for this stage.
 * **Tauri shell and UI do not exist yet**, so none of these commands are

@@ -101,8 +101,9 @@ pub async fn send(
     state: State<'_, Arc<AppState>>,
     peer_id: String,
     paths: Vec<String>,
+    join_token: Option<String>,
 ) -> Result<UiSendResult, String> {
-    send_paths(&state, &peer_id, &paths)
+    send_paths_with_token(&state, &peer_id, &paths, join_token)
 }
 
 /// Shared by the command and the two-instance integration test.
@@ -110,6 +111,15 @@ pub fn send_paths(
     state: &AppState,
     peer_id: &str,
     paths: &[String],
+) -> Result<UiSendResult, String> {
+    send_paths_with_token(state, peer_id, paths, None)
+}
+
+pub fn send_paths_with_token(
+    state: &AppState,
+    peer_id: &str,
+    paths: &[String],
+    join_token: Option<String>,
 ) -> Result<UiSendResult, String> {
     if paths.is_empty() {
         return Err("choose at least one file".into());
@@ -134,11 +144,12 @@ pub fn send_paths(
 
     let session_id = state
         .orchestrator
-        .send(
+        .send_with_join_token(
             peer.info.clone(),
             peer.addr,
             files.clone(),
             SendOptions::default(),
+            join_token,
         )
         .map_err(|err| err.to_string())?;
 
