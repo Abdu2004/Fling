@@ -49,6 +49,17 @@ describe("app store", () => {
     expect(state.history[0]?.fileName).toBe("report.pdf");
   });
 
+  it("exposes the native pickers with metadata", async () => {
+    const store = current!.store;
+    await store.getState().init();
+    const files = await store.getState().pickFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files[0]?.name).toBeTruthy();
+    expect(files[0]?.size).toBeGreaterThan(0);
+    expect(files[0]?.path).toBeTruthy();
+    expect(await store.getState().pickFolder()).toBe("~/Pictures/Fling Sync");
+  });
+
   it("surfaces a send failure as a toast", async () => {
     const store = current!.store;
     await store.getState().init();

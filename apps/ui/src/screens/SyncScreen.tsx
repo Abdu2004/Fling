@@ -23,6 +23,7 @@ export function SyncScreen() {
   const error = useAppStore((state) => state.syncError);
   const planSync = useAppStore((state) => state.planSync);
   const startSync = useAppStore((state) => state.startSync);
+  const pickFolder = useAppStore((state) => state.pickFolder);
 
   const [folder, setFolder] = useState(DEFAULT_FOLDER);
   const [policy, setPolicy] = useState<ConflictPolicy>("skip");
@@ -43,12 +44,26 @@ export function SyncScreen() {
           label="Folder to sync"
           hint="Only this folder is read; ignored folders like node_modules and .git are skipped."
         >
-          <Input
-            value={folder}
-            onChange={(event) => setFolder(event.target.value)}
-            placeholder={DEFAULT_FOLDER}
-            aria-label="Folder to sync"
-          />
+          <div className="flex gap-2">
+            <Input
+              value={folder}
+              onChange={(event) => setFolder(event.target.value)}
+              placeholder={DEFAULT_FOLDER}
+              aria-label="Folder to sync"
+            />
+            <Button
+              variant="secondary"
+              className="shrink-0"
+              aria-label="Browse for folder"
+              onClick={() =>
+                void pickFolder().then((picked) => {
+                  if (picked) setFolder(picked);
+                })
+              }
+            >
+              <FolderIcon size={16} /> Browse
+            </Button>
+          </div>
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">

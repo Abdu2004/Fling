@@ -16,6 +16,8 @@ are **not verified**.
 | `cargo fmt`, clippy and all Rust tests clean | Pass (100 tests, clippy `-D warnings`) |
 | Desktop binary links | Pass (`target/debug/fling`, 268 MB debug) |
 | App launches | Pass under Xvfb; exited only when the 18 s timeout killed it |
+| Native file/folder pickers return paths and sizes | Pass (commands compile; bridge/UI tested with the simulator) |
+| Transfer between two shell instances | Pass (`tests/shell_transfer.rs`, 1 MiB real TLS, hashes compared) |
 | Linux installer bundles | Pass — `Fling_0.1.0_amd64.deb` (69.36 MiB, debug) |
 | Real discovery + transfer through the shell between two devices | **Not verified** — single host, fixed port |
 | Windows installer / Android APK | **Not built** — no Windows toolchain or Android SDK |
@@ -36,11 +38,11 @@ are **not verified**.
   the failure through `fling://error`, and refuses receive/send actions.
 * Discovery announces every 3 s and stores peers by certificate fingerprint.
 
-### Commands (15)
+### Commands (17)
 `bootstrap`, `discover`, `start_receiving`, `stop_receiving`, `send`,
-`pause_transfer`, `resume_transfer`, `cancel_transfer`, `respond_to_request`,
-`history`, `clear_history`, `get_settings`, `save_settings`, `plan_sync`,
-`start_sync`.
+`pick_files`, `pick_folder`, `pause_transfer`, `resume_transfer`,
+`cancel_transfer`, `respond_to_request`, `history`, `clear_history`,
+`get_settings`, `save_settings`, `plan_sync`, `start_sync`.
 
 ### Events (9)
 `fling://devices`, `fling://connection`, `fling://incoming`,
@@ -108,6 +110,41 @@ usr/share/icons/hicolor/{32x32,64x64,128x128,128x128@2x}/apps/fling.png
 The first boot created the identity, default settings and the SQLite database
 without external calls, confirming startup wiring beyond a compile check.
 
+## Follow-up 1 — native picker and two-instance transfer
+
+**Native picker.** `pick_files` opens the OS dialog through
+`tauri-plugin-dialog`, returns `{ name, size, path }` for selected files, and
+`pick_folder` returns a directory path. `FlingBridge` gained `pickFiles()` and
+`pickFolder()`; the send sheet and sync screen call them through the store.
+The browser mock returns sample files and a folder so the preview still works.
+
+**Two-instance transfer.** `state::AppState::build(data_dir, port, discovery,
+auto_accept)` can now run without Tauri, and `send_paths()` is shared by the
+command and tests. `tests/shell_transfer.rs` starts two complete shell states
+in one process with separate app-data directories, an ephemeral port and
+auto-accept, injects the receiver as a peer, sends a 1 MiB payload through the
+same path the `send` command uses, and asserts the session reaches `Done`, the
+received bytes match exactly, and both profiles wrote identity/settings/history.
+
+```text
+$ cargo test --test shell_transfer
+running 1 test
+test two_local_shell_instances_complete_a_transfer ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+$ cargo test --workspace --all-targets
+core lib 82 · connect 2 · loopback 6 · transfer 6
+shell lib 4 · shell_transfer 1        TEST=0
+
+$ cd apps/ui && npx vitest run
+Tests  18 passed (18)
+```
+
+This is a real transfer over TLS between two shell instances, but it is driven
+by the test, not by clicking the UI. The OS dialog itself cannot be exercised
+headlessly; only its command/bridge wiring is compiled and the mock path is
+tested.
+
 ## Problems found and fixed
 
 1. **Startup panic: “there is no reactor running”.** `tokio::spawn` was called
@@ -125,9 +162,9 @@ without external calls, confirming startup wiring beyond a compile check.
 
 * **No visual inspection.** The window was never seen or screenshotted; only
   process liveness and on-disk state were checked.
-* **No live end-to-end transfer through the shell.** Both instances would bind
-  port 53317 and the UI has no manual-add-peer path, so discovery/send were not
-  exercised against a second process.
+* **No UI-driven transfer.** Two shell instances now transfer in an automated
+  test (ephemeral ports, injected peer), but discovery between two running
+  windows and clicking through the UI were not exercised.
 * **`TauriBridge` has no tests.** The 17 UI tests still run against the mock;
   the adapter is typechecked only.
 * **Sync is not usable from the UI.** `start_sync` needs a peer id the UI never
@@ -137,9 +174,12 @@ without external calls, confirming startup wiring beyond a compile check.
   unchanged.
 * **Alias changes require a restart**, since the node's config is immutable
   while running. The UI is told this via an error event.
-* **File picking is not native.** The browser file input provides names, not
-  paths; the dialog plugin is not wired, so `send` from the real UI will fail
-  on missing paths until that lands.
+* **The native dialog is not interactively tested.** The commands link and
+the UI calls them, but opening a real GTK file chooser under Xvfb was not
+attempted; a headless dialog could hang.
+* **Two shell windows still cannot discover each other**: production always
+binds port 53317 for both HTTP and discovery. The test bypasses discovery with
+an injected peer.
 * **Debug installer only.** 69 MiB with a 268 MB binary; no release build,
   signing, AppImage, MSI, or APK.
 * **Windows/macOS/Android unbuilt.** No cross toolchains or SDKs here.

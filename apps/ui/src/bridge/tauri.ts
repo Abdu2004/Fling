@@ -271,6 +271,21 @@ export class TauriBridge implements FlingBridge {
     return () => this.connectionListeners.delete(listener);
   }
 
+  async pickFiles(): Promise<FileToSend[]> {
+    const picked = await invoke<Array<{ name: string; size: number; path: string }>>(
+      "pick_files",
+    );
+    return picked.map((file) => ({
+      name: file.name,
+      size: file.size,
+      path: file.path,
+    }));
+  }
+
+  async pickFolder(): Promise<string | null> {
+    return invoke<string | null>("pick_folder");
+  }
+
   async send(deviceId: string, files: FileToSend[]): Promise<Transfer> {
     await this.ensureListening();
     const paths = files.map((file) => file.path ?? file.name);

@@ -3,15 +3,16 @@
 //! Owns the core node for the lifetime of the window, exposes typed commands to
 //! `apps/ui`, and forwards core events as `fling://*` webview events.
 
-mod commands;
-mod dto;
+pub mod commands;
+pub mod dto;
 mod events;
-mod state;
+pub mod state;
 
 use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = state::AppState::new(app.handle())?;
             app.manage(state.clone());
@@ -24,6 +25,8 @@ pub fn run() {
             commands::start_receiving,
             commands::stop_receiving,
             commands::send,
+            commands::pick_files,
+            commands::pick_folder,
             commands::pause_transfer,
             commands::resume_transfer,
             commands::cancel_transfer,

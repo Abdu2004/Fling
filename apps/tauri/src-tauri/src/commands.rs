@@ -13,6 +13,7 @@ use fling_core::transfer::{collect_folder, SendFile, SendOptions};
 use fling_core::Settings;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::dto::{
     UiBootstrap, UiConnection, UiDevice, UiHistoryEntry, UiSendResult, UiSyncPlan, UiTransfer,
@@ -101,15 +102,24 @@ pub async fn send(
     peer_id: String,
     paths: Vec<String>,
 ) -> Result<UiSendResult, String> {
+    send_paths(&state, &peer_id, &paths)
+}
+
+/// Shared by the command and the two-instance integration test.
+pub fn send_paths(
+    state: &AppState,
+    peer_id: &str,
+    paths: &[String],
+) -> Result<UiSendResult, String> {
     if paths.is_empty() {
         return Err("choose at least one file".into());
     }
     let peer = state
-        .peer(&peer_id)
+        .peer(peer_id)
         .ok_or_else(|| "device is no longer nearby".to_string())?;
 
     let mut files: Vec<SendFile> = Vec::new();
-    for path in &paths {
+    for path in paths {
         let path = AppState::expand_path(path);
         let path = Path::new(&path);
         if path.is_dir() {
@@ -167,6 +177,62 @@ pub async fn send(
         session_id,
         transfer,
     })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPickedFile {
+    pub name: String,
+    pub size: u64,
+    pub path: String,
+}
+
+/// Native file picker. Returns paths *and* metadata so the UI never has to
+/// guess a size or ask the filesystem itself.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle) -> Result<Vec<UiPickedFile>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_files(move |paths| {
+        let _ = tx.send(paths);
+    });
+    let paths = rx
+        .await
+        .map_err(|_| "file picker closed".to_string())?
+        .unwrap_or_default();
+    let mut picked = Vec::new();
+    for file_path in paths {
+        let Ok(path) = file_path.into_path() else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        picked.push(UiPickedFile {
+            name: name.to_string(),
+            size: meta.len(),
+            path: path.display().to_string(),
+        });
+    }
+    Ok(picked)
+}
+
+/// Native folder picker used by the sync screen.
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = tx.send(path);
+    });
+    let path = rx.await.map_err(|_| "folder picker closed".to_string())?;
+    Ok(path
+        .and_then(|file_path| file_path.into_path().ok())
+        .map(|path| path.display().to_string()))
 }
 
 #[tauri::command]

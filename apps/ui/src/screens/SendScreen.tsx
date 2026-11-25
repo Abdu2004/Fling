@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useAppStore } from "../store/appStore";
 import type { Device } from "../types";
 import type { FileToSend } from "../bridge";
@@ -28,12 +28,13 @@ export function SendScreen() {
   const devices = useAppStore((state) => state.devices);
   const refresh = useAppStore((state) => state.refreshDevices);
   const sendTo = useAppStore((state) => state.sendTo);
+  const pickFiles = useAppStore((state) => state.pickFiles);
 
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<Device | null>(null);
   const [files, setFiles] = useState<FileToSend[]>([]);
   const [sending, setSending] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [picking, setPicking] = useState(false);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -48,17 +49,21 @@ export function SendScreen() {
   const total = files.reduce((sum, file) => sum + file.size, 0);
   const fastPeers = devices.filter((d) => d.fast).length;
 
-  function addFiles(list: FileList | null): void {
-    if (!list) return;
-    const picked = Array.from(list).map((file) => ({
-      name: file.name,
-      size: file.size,
-      path: file.name,
-    }));
+  function addFiles(picked: FileToSend[]): void {
     setFiles((current) => {
-      const seen = new Set(current.map((f) => f.name));
-      return [...current, ...picked.filter((f) => !seen.has(f.name))];
+      const seen = new Set(current.map((file) => file.path ?? file.name));
+      return [
+        ...current,
+        ...picked.filter((file) => !seen.has(file.path ?? file.name)),
+      ];
     });
+  }
+
+  async function chooseFiles(): Promise<void> {
+    setPicking(true);
+    const picked = await pickFiles();
+    setPicking(false);
+    addFiles(picked);
   }
 
   async function submit(): Promise<void> {
@@ -188,22 +193,12 @@ export function SendScreen() {
           </div>
         ) : null}
 
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          className="sr-only"
-          aria-label="Choose files"
-          onChange={(event) => {
-            addFiles(event.target.files);
-            event.target.value = "";
-          }}
-        />
         <div className="flex gap-2">
           <Button
             variant="secondary"
             className="flex-1"
-            onClick={() => inputRef.current?.click()}
+            loading={picking}
+            onClick={() => void chooseFiles()}
           >
             <PlusIcon size={16} /> Choose files
           </Button>
@@ -217,7 +212,7 @@ export function SendScreen() {
           <ul className="mt-3 max-h-52 space-y-1.5 overflow-y-auto">
             {files.map((file) => (
               <li
-                key={file.name}
+                key={file.path ?? file.name}
                 className="flex items-center gap-2 rounded-xl bg-bg/40 px-3 py-2"
               >
                 <FileIcon size={15} className="shrink-0 text-primary" />
@@ -229,7 +224,13 @@ export function SendScreen() {
                   label={`Remove ${file.name}`}
                   className="size-7"
                   onClick={() =>
-                    setFiles((current) => current.filter((f) => f.name !== file.name))
+                    setFiles((current) =>
+                      current.filter(
+                        (candidate) =>
+                          (candidate.path ?? candidate.name) !==
+                          (file.path ?? file.name),
+                      ),
+                    )
                   }
                 >
                   <XIcon size={13} />

@@ -34,6 +34,8 @@ export interface AppState {
   refreshDevices: () => Promise<void>;
   startReceiving: () => Promise<void>;
   stopReceiving: () => Promise<void>;
+  pickFiles: () => Promise<FileToSend[]>;
+  pickFolder: () => Promise<string | null>;
   sendTo: (deviceId: string, files: FileToSend[]) => Promise<boolean>;
   pauseTransfer: (id: string) => Promise<void>;
   resumeTransfer: (id: string) => Promise<void>;
@@ -138,6 +140,24 @@ export function createAppStore(bridge: FlingBridge) {
     stopReceiving: async () => {
       await bridge.stopReceiving();
       set({ connection: idleConnection });
+    },
+
+    pickFiles: async () => {
+      try {
+        return await bridge.pickFiles();
+      } catch (error) {
+        get().toast(errorMessage(error, "Could not open the file picker"), "danger");
+        return [];
+      }
+    },
+
+    pickFolder: async () => {
+      try {
+        return await bridge.pickFolder();
+      } catch (error) {
+        get().toast(errorMessage(error, "Could not open the folder picker"), "danger");
+        return null;
+      }
     },
 
     sendTo: async (deviceId, files) => {

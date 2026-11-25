@@ -65,10 +65,25 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(app: &AppHandle) -> Result<Arc<Self>, String> {
-        let data_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|err| format!("cannot resolve app data dir: {err}"))?;
+        let data_dir = std::env::var_os("FLING_DATA_DIR")
+            .map(PathBuf::from)
+            .or_else(|| app.path().app_data_dir().ok())
+            .ok_or_else(|| "cannot resolve app data dir".to_string())?;
+        let port = std::env::var("FLING_PORT")
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok())
+            .unwrap_or(APP_PORT);
+        tauri::async_runtime::block_on(Self::build(data_dir, port, Some(APP_PORT), false))
+    }
+
+    /// Build a shell instance without Tauri. Used by the app (through [`new`])
+    /// and by the two-instance integration test.
+    pub async fn build(
+        data_dir: PathBuf,
+        http_port: u16,
+        discovery_port: Option<u16>,
+        auto_accept: bool,
+    ) -> Result<Arc<Self>, String> {
         std::fs::create_dir_all(&data_dir).map_err(|err| err.to_string())?;
 
         let mut settings = Settings::load(&data_dir);
@@ -77,28 +92,35 @@ impl AppState {
         }
         let _ = settings.save(&data_dir);
 
-        let config = NodeConfig::default()
+        let auto_accept = auto_accept || settings.auto_accept;
+        let mut config = NodeConfig::default()
             .with_alias(settings.alias.clone())
             .with_dirs(&data_dir)
-            .with_port(APP_PORT);
+            .with_port(http_port);
+        config.auto_accept = auto_accept;
         let node = Arc::new(Node::new(config).map_err(|err| err.to_string())?);
 
-        let (server_addr, server_error) =
-            match tauri::async_runtime::block_on(fling_core::serve(node.clone())) {
-                Ok(running) => (Some(running.local_addr), None),
-                Err(err) => (
-                    None,
-                    Some(format!("Fling could not listen on port {APP_PORT}: {err}")),
-                ),
-            };
+        let (server_addr, server_error) = match fling_core::serve(node.clone()).await {
+            Ok(running) => (Some(running.local_addr), None),
+            Err(err) => (
+                None,
+                Some(format!("Fling could not listen on port {http_port}: {err}")),
+            ),
+        };
 
         let history = HistoryStore::open(data_dir.join(fling_core::history::HISTORY_FILE))
             .map_err(|err| format!("cannot open history: {err}"))?;
 
-        let discovery = tauri::async_runtime::block_on(Discovery::bind(APP_PORT))
-            .map(Arc::new)
-            .map_err(|err| tracing::warn!("multicast discovery unavailable: {err}"))
-            .ok();
+        let discovery = match discovery_port {
+            Some(port) => match Discovery::bind(port).await {
+                Ok(discovery) => Some(Arc::new(discovery)),
+                Err(err) => {
+                    tracing::warn!("multicast discovery unavailable: {err}");
+                    None
+                }
+            },
+            None => None,
+        };
 
         let orchestrator = Arc::new(Orchestrator::new(node.clone()));
 

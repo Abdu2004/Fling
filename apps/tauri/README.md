@@ -60,11 +60,15 @@ src-tauri/
 | `discover` | announce and return nearby devices |
 | `start_receiving` / `stop_receiving` | QR descriptor + connection state |
 | `send` | files/folders by path to a discovered peer |
+| `pick_files` / `pick_folder` | native dialogs returning paths, names and sizes |
 | `pause_transfer` / `resume_transfer` / `cancel_transfer` | session control |
 | `respond_to_request` | accept/decline an incoming request |
 | `history` / `clear_history` | SQLite-backed metadata |
 | `get_settings` / `save_settings` | validated JSON settings |
 | `plan_sync` / `start_sync` | folder scan/plan, send to a peer |
+
+`tests/shell_transfer.rs` runs two full shell instances in one process and
+sends 1 MiB over real TLS (ephemeral ports, auto-accept).
 
 Events: `fling://devices`, `fling://connection`, `fling://incoming`,
 `fling://incoming-accepted`, `fling://incoming-resolved`,
@@ -77,6 +81,4 @@ Events: `fling://devices`, `fling://connection`, `fling://incoming`,
 * `start_sync` requires a selected peer; the UI has no sync-target picker yet.
   Plans use an empty remote index, so every local file looks new.
 * QR join tokens are generated but not enforced by the core server.
-* File picking still uses the browser input; desktop needs the Tauri dialog
-  plugin to obtain absolute paths.
 * Android/Windows native bundles and hotspot plugins are not built here.

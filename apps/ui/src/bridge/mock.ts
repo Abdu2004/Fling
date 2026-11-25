@@ -283,6 +283,19 @@ export class MockBridge implements FlingBridge {
     this.connectionListeners.forEach((listener) => listener(state));
   }
 
+  async pickFiles(): Promise<FileToSend[]> {
+    // The browser cannot hand out absolute paths; give the preview realistic
+    // metadata instead of pretending a picker opened.
+    return [
+      { name: "holiday-photo.jpg", size: 4_812_331, path: "/demo/holiday-photo.jpg" },
+      { name: "Q4-report.pdf", size: 2_204_009, path: "/demo/Q4-report.pdf" },
+    ];
+  }
+
+  async pickFolder(): Promise<string | null> {
+    return "~/Pictures/Fling Sync";
+  }
+
   async send(deviceId: string, files: FileToSend[]): Promise<Transfer> {
     const peer = this.devices.find((d) => d.id === deviceId);
     if (!peer) throw new Error("device is no longer nearby");

@@ -33,6 +33,11 @@ export interface FlingBridge {
   stopReceiving(): Promise<void>;
   onConnection(listener: (state: ConnectionState) => void): () => void;
 
+  /** Native file picker; returns real paths when available. */
+  pickFiles(): Promise<FileToSend[]>;
+  /** Native folder picker for sync. */
+  pickFolder(): Promise<string | null>;
+
   send(deviceId: string, files: FileToSend[]): Promise<Transfer>;
   pauseTransfer(id: string): Promise<void>;
   resumeTransfer(id: string): Promise<void>;

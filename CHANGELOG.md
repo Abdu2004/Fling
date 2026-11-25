@@ -32,6 +32,8 @@
   debug `.deb` that boots under Xvfb.
 - `NodeEvent::UploadAccepted` so the shell can tie an accepted request to its
   transferring session.
+- Native file/folder dialogs in the desktop shell, plus a two-instance
+  integration test that transfers 1 MiB over real TLS through `send_paths`.
 - GitHub Actions workflow for Rust, UI and the Linux bundle (not yet run).
 
 ### Not yet

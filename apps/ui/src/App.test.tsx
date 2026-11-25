@@ -45,7 +45,14 @@ describe("Fling UI", () => {
       screen.getByRole("dialog", { name: /Send to Studio PC/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Choose files first/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Choose files" }));
+    expect(screen.getByText("holiday-photo.jpg")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /Send 2 files/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Transfers" }),
+    ).toBeInTheDocument();
 
     // Receive: start the hotspot flow and show the QR code.
     await user.click(navButton("Receive"));
@@ -65,7 +72,14 @@ describe("Fling UI", () => {
     expect(screen.getByText("IMG_20261124_1832.jpg")).toBeInTheDocument();
     expect(screen.queryByText("Q4-report.pdf")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sent" }));
-    expect(screen.getByText("Q4-report.pdf")).toBeInTheDocument();
+    expect(screen.getAllByText("Q4-report.pdf").length).toBeGreaterThan(0);
+
+    // Sync: the folder picker fills the path.
+    await user.click(navButton("Sync"));
+    await user.click(screen.getByRole("button", { name: "Browse for folder" }));
+    expect(screen.getByLabelText("Folder to sync")).toHaveValue(
+      "~/Pictures/Fling Sync",
+    );
 
     // Settings: rename the device, save, and land back home with the new name.
     await user.click(navButton("Settings"));
