@@ -1,0 +1,23 @@
+{
+  "name": "Fling",
+  "tagline": "Fast, private, offline file sharing",
+  "colors": {
+    "primary": "#00D8F0",
+    "primaryStrong": "#00F0F0",
+    "accent": "#2E7CF6",
+    "accentDeep": "#1E5FC8",
+    "background": "#000B18",
+    "surface": "#07131F",
+    "surfaceAlt": "#0E1F31",
+    "text": "#EAF6FF",
+    "textMuted": "#8CA3B8",
+    "success": "#31D0A0",
+    "warning": "#F0B429",
+    "danger": "#F0554D"
+  },
+  "gradient": [
+    "#00F0F0",
+    "#00A8F0",
+    "#1E5FC8"
+  ]
+}

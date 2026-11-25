@@ -1,0 +1,112 @@
+//! Node configuration and defaults.
+
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use crate::model::{DeviceType, DEFAULT_PORT};
+
+#[derive(Debug, Clone)]
+pub struct NodeConfig {
+    /// Friendly name shown to peers. Randomised by [`random_alias`] if empty.
+    pub alias: String,
+    pub device_model: Option<String>,
+    pub device_type: DeviceType,
+    /// TCP port of the local HTTP(S) server.
+    pub port: u16,
+    /// Shared UDP port used for multicast announcements. Distinct from `port`
+    /// so several nodes on one host can listen on the same group.
+    pub discovery_port: u16,
+    /// Address the server binds to.
+    pub bind_addr: SocketAddr,
+    /// Where received files are written.
+    pub download_dir: PathBuf,
+    /// Where the device certificate and session manifests live.
+    pub data_dir: PathBuf,
+    /// Accept transfers from any peer without a prompt (dev/tests only).
+    pub auto_accept: bool,
+    /// Fingerprints that skip the accept prompt.
+    pub trusted_devices: HashSet<String>,
+    /// Concurrent receiving sessions allowed at once.
+    pub max_sessions: usize,
+    /// How long an unknown device's request waits for a user decision.
+    pub accept_timeout: std::time::Duration,
+}
+
+impl Default for NodeConfig {
+    fn default() -> Self {
+        let data_dir = PathBuf::from(".fling");
+        Self {
+            alias: random_alias(),
+            device_model: Some(std::env::consts::OS.to_string()),
+            device_type: if cfg!(target_os = "android") {
+                DeviceType::Mobile
+            } else {
+                DeviceType::Desktop
+            },
+            port: DEFAULT_PORT,
+            discovery_port: DEFAULT_PORT,
+            bind_addr: SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)),
+            download_dir: data_dir.join("downloads"),
+            data_dir,
+            auto_accept: false,
+            trusted_devices: HashSet::new(),
+            max_sessions: 16,
+            accept_timeout: std::time::Duration::from_secs(45),
+        }
+    }
+}
+
+impl NodeConfig {
+    pub fn with_port(mut self, port: u16) -> Self {
+        self.port = port;
+        self.bind_addr = SocketAddr::from(([0, 0, 0, 0], port));
+        self
+    }
+
+    pub fn with_dirs(mut self, data_dir: impl Into<PathBuf>) -> Self {
+        let data = data_dir.into();
+        self.download_dir = data.join("downloads");
+        self.data_dir = data;
+        self
+    }
+
+    pub fn with_alias(mut self, alias: impl Into<String>) -> Self {
+        self.alias = alias.into();
+        self
+    }
+}
+
+/// Friendly default device name in the spirit of LocalSend's "Nice Orange".
+pub fn random_alias() -> String {
+    const ADJECTIVES: &[&str] = &[
+        "Swift", "Quiet", "Bright", "Lucky", "Brave", "Calm", "Clever", "Cosmic", "Amber", "Vivid",
+    ];
+    const NOUNS: &[&str] = &[
+        "Falcon", "Maple", "Comet", "Otter", "Pixel", "Cedar", "Lynx", "Harbor", "Willow", "Nova",
+    ];
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let a = ADJECTIVES[rng.gen_range(0..ADJECTIVES.len())];
+    let n = NOUNS[rng.gen_range(0..NOUNS.len())];
+    format!("{a} {n}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_alias_is_two_words() {
+        let alias = random_alias();
+        assert_eq!(alias.split_whitespace().count(), 2, "{alias}");
+    }
+
+    #[test]
+    fn builders_keep_dirs_consistent() {
+        let cfg = NodeConfig::default().with_port(1234).with_dirs("/tmp/x");
+        assert_eq!(cfg.port, 1234);
+        assert_eq!(cfg.bind_addr.port(), 1234);
+        assert_eq!(cfg.download_dir, PathBuf::from("/tmp/x/downloads"));
+    }
+}
