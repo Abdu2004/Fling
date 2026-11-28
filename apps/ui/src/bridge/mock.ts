@@ -554,6 +554,7 @@ export class MockBridge implements FlingBridge {
   }
 
   async planSync(
+    _peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,
@@ -578,11 +579,12 @@ export class MockBridge implements FlingBridge {
   }
 
   async startSync(
+    _peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,
   ): Promise<Transfer> {
-    const plan = await this.planSync(folder, policy, metered);
+    const plan = await this.planSync(_peerId, folder, policy, metered);
     if (plan.status === "blocked") {
       throw new Error(plan.blockedReason ?? "sync is blocked");
     }

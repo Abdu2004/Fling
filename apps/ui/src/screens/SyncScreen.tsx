@@ -18,6 +18,7 @@ import { humanBytes } from "../lib/format";
 const DEFAULT_FOLDER = "~/Pictures/Fling Sync";
 
 export function SyncScreen() {
+  const devices = useAppStore((state) => state.devices);
   const plan = useAppStore((state) => state.syncPlan);
   const busy = useAppStore((state) => state.syncBusy);
   const error = useAppStore((state) => state.syncError);
@@ -25,11 +26,14 @@ export function SyncScreen() {
   const startSync = useAppStore((state) => state.startSync);
   const pickFolder = useAppStore((state) => state.pickFolder);
 
+  const [peerId, setPeerId] = useState("");
   const [folder, setFolder] = useState(DEFAULT_FOLDER);
   const [policy, setPolicy] = useState<ConflictPolicy>("skip");
   const [metered, setMetered] = useState(false);
 
-  const scan = () => void planSync(folder.trim() || DEFAULT_FOLDER, policy, metered);
+  const resolvedPeerId = peerId || devices[0]?.id || "";
+  const scan = () =>
+    void planSync(resolvedPeerId, folder.trim() || DEFAULT_FOLDER, policy, metered);
   const blocked = plan?.status === "blocked";
 
   return (
@@ -40,6 +44,23 @@ export function SyncScreen() {
       />
 
       <Card className="p-4">
+        <Field label="Send to" hint="The folder is compared against this peer's sync folder.">
+          <Select
+            aria-label="Sync target"
+            value={resolvedPeerId}
+            onChange={(event) => setPeerId(event.target.value)}
+          >
+            {devices.length === 0 ? (
+              <option value="">No devices nearby</option>
+            ) : null}
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.alias}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
         <Field
           label="Folder to sync"
           hint="Only this folder is read; ignored folders like node_modules and .git are skipped."
@@ -88,7 +109,12 @@ export function SyncScreen() {
           </div>
         </div>
 
-        <Button className="mt-2 w-full" loading={busy} onClick={scan}>
+        <Button
+          className="mt-2 w-full"
+          loading={busy}
+          disabled={resolvedPeerId === ""}
+          onClick={scan}
+        >
           <FolderIcon size={17} /> {plan ? "Scan again" : "Scan folder"}
         </Button>
       </Card>
@@ -157,9 +183,11 @@ export function SyncScreen() {
             <Button
               className="mt-4 w-full"
               size="lg"
-              disabled={blocked || plan.filesToSend === 0}
+              disabled={blocked || plan.filesToSend === 0 || resolvedPeerId === ""}
               loading={busy}
-              onClick={() => void startSync(plan.folder, policy, metered)}
+              onClick={() =>
+                void startSync(resolvedPeerId, plan.folder, policy, metered)
+              }
             >
               <SyncIcon size={18} />
               {blocked

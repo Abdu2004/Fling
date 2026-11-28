@@ -37,9 +37,12 @@
 - GitHub Actions workflow for Rust, UI and the Linux bundle (not yet run).
 - QR join-token enforcement: upload routes require `x-fling-join-token` when a
   token is configured, and the client/orchestrator sends it.
+- Folder sync against a real remote index: the receiver exposes a token-gated
+  listing, fast-mode sync lands in `<data_dir>/sync/<folder name>`, and the Sync
+  screen selects a peer, scans and starts.
 
 ### Not yet
 - Windows/macOS/Android packaging and signing; release (non-debug) installers.
-- Usable folder sync from the UI, and a UI path that sets or scans join tokens.
+- A UI path that sets or scans join tokens.
 - Storybook, Playwright and a browser-based visual pass.
 - Compiled/verified native hotspot code; real-device and LocalSend interop tests.

@@ -80,6 +80,8 @@ pub struct SendOptions {
     pub chunk_size: u64,
     /// QR join token for receivers that require one.
     pub join_token: Option<String>,
+    /// Sync destination on the receiver, for folder sync sessions.
+    pub sync_root: Option<String>,
 }
 
 impl Default for SendOptions {
@@ -88,6 +90,7 @@ impl Default for SendOptions {
             parallelism: 4,
             chunk_size: DEFAULT_CHUNK_SIZE,
             join_token: None,
+            sync_root: None,
         }
     }
 }
@@ -100,6 +103,7 @@ impl SendOptions {
             parallelism,
             chunk_size,
             join_token: self.join_token.clone(),
+            sync_root: self.sync_root.clone(),
         })
     }
 }
@@ -650,7 +654,12 @@ async fn fast_send(
             })
             .collect();
         let handshake = client
-            .ext_handshake(&control.peer, ext_files, opts.chunk_size)
+            .ext_handshake(
+                &control.peer,
+                ext_files,
+                opts.chunk_size,
+                opts.sync_root.as_deref(),
+            )
             .await?;
         chunk_size = handshake.chunk_size;
         for plan in &mut plans {

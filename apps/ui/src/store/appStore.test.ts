@@ -138,20 +138,40 @@ describe("app store", () => {
   it("blocks sync on a metered network and reports it", async () => {
     const store = current!.store;
     await store.getState().init();
-    await store.getState().planSync("~/Pictures", "skip", true);
+    await store.getState().planSync(
+      store.getState().devices[0]?.id ?? "device",
+      "~/Pictures",
+      "skip",
+      true,
+    );
     expect(store.getState().syncPlan?.status).toBe("blocked");
     expect(store.getState().syncError).toBeNull();
 
-    await store.getState().startSync("~/Pictures", "skip", true);
+    await store.getState().startSync(
+      store.getState().devices[0]?.id ?? "device",
+      "~/Pictures",
+      "skip",
+      true,
+    );
     expect(store.getState().syncError).toMatch(/metered/i);
   });
 
   it("starts a sync when the network is allowed", async () => {
     const store = current!.store;
     await store.getState().init();
-    await store.getState().planSync("~/Pictures", "rename", false);
+    await store.getState().planSync(
+      store.getState().devices[0]?.id ?? "device",
+      "~/Pictures",
+      "rename",
+      false,
+    );
     expect(store.getState().syncPlan?.status).toBe("pending");
-    await store.getState().startSync("~/Pictures", "rename", false);
+    await store.getState().startSync(
+      store.getState().devices[0]?.id ?? "device",
+      "~/Pictures",
+      "rename",
+      false,
+    );
     expect(store.getState().route).toBe("transfers");
     expect(store.getState().transfers[0]?.peer.alias).toBe("Fling Sync");
   });

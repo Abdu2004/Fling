@@ -78,8 +78,9 @@ Events: `fling://devices`, `fling://connection`, `fling://incoming`,
 ## Known gaps
 
 * Device name changes need a restart (node config is immutable while running).
-* `start_sync` requires a selected peer; the UI has no sync-target picker yet.
-  Plans use an empty remote index, so every local file looks new.
+* Sync uses the local folder's name as a fixed remote destination
+  (`<data_dir>/sync/<name>`); there is no remote-folder picker, scheduler or
+  delete propagation.
 * The core enforces QR join tokens when configured and `send` accepts an
   optional `joinToken`, but the app cannot set a token or scan a QR code yet.
 * Android/Windows native bundles and hotspot plugins are not built here.

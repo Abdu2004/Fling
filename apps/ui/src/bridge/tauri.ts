@@ -402,19 +402,21 @@ export class TauriBridge implements FlingBridge {
   }
 
   async planSync(
+    peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,
   ): Promise<SyncPlan> {
-    return invoke<SyncPlan>("plan_sync", { folder, policy, metered });
+    return invoke<SyncPlan>("plan_sync", { peerId, folder, policy, metered });
   }
 
   async startSync(
-    _folder: string,
-    _policy: ConflictPolicy,
-    _metered: boolean,
+    peerId: string,
+    folder: string,
+    policy: ConflictPolicy,
+    metered: boolean,
   ): Promise<Transfer> {
-    throw new Error("Choose a device in Send before starting folder sync.");
+    return invoke<Transfer>("start_sync", { peerId, folder, policy, metered });
   }
 
   dispose(): void {

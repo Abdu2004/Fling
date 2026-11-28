@@ -353,11 +353,12 @@ pub async fn save_settings(
 #[tauri::command]
 pub async fn plan_sync(
     state: State<'_, Arc<AppState>>,
+    peer_id: String,
     folder: String,
     policy: ConflictPolicy,
     metered: bool,
 ) -> Result<UiSyncPlan, String> {
-    let plan = state.build_plan(&folder, policy, metered)?;
+    let plan = state.build_plan(&peer_id, &folder, policy, metered).await?;
     let dto = UiSyncPlan::from(plan.clone());
     *state.sync_plan.lock().unwrap() = Some(plan);
     Ok(dto)
@@ -371,7 +372,9 @@ pub async fn start_sync(
     policy: ConflictPolicy,
     metered: bool,
 ) -> Result<UiSendResult, String> {
-    let plan = state.build_plan(&folder, policy, metered)?;
+    let root_name = fling_core::sync::sync_root_name(&AppState::expand_path(&folder))
+        .map_err(|e| e.to_string())?;
+    let plan = state.build_plan(&peer_id, &folder, policy, metered).await?;
     if plan.status() == fling_core::SyncStatus::Blocked {
         return Err(plan
             .blocked
@@ -387,11 +390,15 @@ pub async fn start_sync(
         .ok_or_else(|| "choose a sync target first".to_string())?;
     let session_id = state
         .orchestrator
-        .send(
+        .send_with_join_token(
             peer.info.clone(),
             peer.addr,
             files.clone(),
-            SendOptions::default(),
+            fling_core::transfer::SendOptions {
+                sync_root: Some(root_name),
+                ..Default::default()
+            },
+            None,
         )
         .map_err(|err| err.to_string())?;
     state.outbound.lock().unwrap().insert(

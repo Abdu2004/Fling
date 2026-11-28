@@ -233,10 +233,12 @@ impl PeerClient {
         me: &DeviceInfo,
         files: Vec<ExtFile>,
         chunk_size: u64,
+        sync_root: Option<&str>,
     ) -> Result<ExtHandshakeResponse> {
         let body = serde_json::to_vec(&serde_json::json!({
             "info": me,
             "chunkSize": chunk_size,
+            "syncRoot": sync_root,
             "files": files,
         }))?;
         let (status, bytes) = self
@@ -259,6 +261,35 @@ impl PeerClient {
             )),
             other => Err(FlingError::Protocol(format!(
                 "handshake returned {other}: {}",
+                String::from_utf8_lossy(&bytes)
+            ))),
+        }
+    }
+
+    /// Files the peer already has in one sync destination.
+    pub async fn sync_index(&self, root: &str) -> Result<Vec<crate::sync::RemoteFile>> {
+        let body = serde_json::to_vec(&serde_json::json!({ "root": root }))?;
+        let (status, bytes) = self
+            .request(
+                Method::POST,
+                &format!("{}/index", crate::ext_server::EXT_PREFIX),
+                Some(body),
+            )
+            .await?;
+        match status {
+            StatusCode::OK => {
+                #[derive(Deserialize)]
+                struct IndexResponse {
+                    files: Vec<crate::sync::RemoteFile>,
+                }
+                Ok(serde_json::from_slice::<IndexResponse>(&bytes)?.files)
+            }
+            StatusCode::UNAUTHORIZED => Err(FlingError::Unauthorized("join token required".into())),
+            StatusCode::BAD_REQUEST => Err(FlingError::BadRequest(
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )),
+            other => Err(FlingError::Protocol(format!(
+                "index returned {other}: {}",
                 String::from_utf8_lossy(&bytes)
             ))),
         }

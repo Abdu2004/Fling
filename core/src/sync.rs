@@ -87,7 +87,8 @@ impl std::fmt::Display for SyncBlockReason {
 }
 
 /// A file the remote peer already has (from its folder listing).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteFile {
     pub relative_path: String,
     pub size: u64,
@@ -302,6 +303,15 @@ fn matches_component(pattern: &str, name: &str) -> bool {
         }
         None => pattern.eq_ignore_ascii_case(name),
     }
+}
+
+/// Derive the stable remote folder name for a local sync root.
+pub fn sync_root_name(root: &Path) -> Result<String> {
+    let name = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| FlingError::BadRequest("the folder needs a name to sync into".into()))?;
+    crate::util::sanitize_filename(name)
 }
 
 /// Scan `root` into a sorted local index. Symlinks are skipped (they can loop

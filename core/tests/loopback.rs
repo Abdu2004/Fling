@@ -115,7 +115,7 @@ async fn join_token_gates_both_upload_channels() {
 
     // Fast channel: same gate on handshake.
     let err = unsigned
-        .ext_handshake(&a.device_info(), vec![], 512 * 1024)
+        .ext_handshake(&a.device_info(), vec![], 512 * 1024, None)
         .await
         .expect_err("fast handshake must be rejected without the token");
     assert!(
@@ -123,13 +123,69 @@ async fn join_token_gates_both_upload_channels() {
         "unexpected error: {err:?}"
     );
     let err = signed
-        .ext_handshake(&a.device_info(), vec![], 512 * 1024)
+        .ext_handshake(&a.device_info(), vec![], 512 * 1024, None)
         .await
         .expect_err("empty handshake is a bad request");
     assert!(
         matches!(err, fling_core::FlingError::BadRequest(_)),
         "the signed request passed the token gate: {err:?}"
     );
+}
+
+#[tokio::test]
+async fn sync_index_lists_the_destination_and_sync_lands_there() {
+    use fling_core::client::ExtFile;
+
+    let a_dir = tempfile::tempdir().unwrap();
+    let b_dir = tempfile::tempdir().unwrap();
+    let pb = free_port();
+    let a = make_node(a_dir.path(), "Syncer", free_port(), false);
+    let b = make_node(b_dir.path(), "Target", pb, true);
+
+    // A file that already exists in the receiver's sync destination.
+    let sync_root = b_dir.path().join("sync");
+    std::fs::create_dir_all(sync_root.join("Photos")).unwrap();
+    std::fs::write(sync_root.join("Photos/old.jpg"), b"old").unwrap();
+    spawn(&b).await;
+
+    let client = PeerClient::new("127.0.0.1", pb, Protocol::Https)
+        .unwrap()
+        .with_pinned_fingerprint(b.fingerprint());
+    let index = client.sync_index("Photos").await.unwrap();
+    assert_eq!(index.len(), 1);
+    assert_eq!(index[0].relative_path, "old.jpg");
+    assert_eq!(index[0].size, 3);
+
+    let payload = b"new photo bytes".to_vec();
+    let handshake = client
+        .ext_handshake(
+            &a.device_info(),
+            vec![ExtFile {
+                id: "photo".into(),
+                file_name: "new.jpg".into(),
+                size: payload.len() as u64,
+                sha256: Some(fling_core::crypto::sha256_hex(&payload)),
+            }],
+            64 * 1024,
+            Some("Photos"),
+        )
+        .await
+        .expect("sync handshake accepted");
+    let token = handshake.files.get("photo").unwrap().clone();
+    client
+        .ext_chunk(&handshake.session_id, "photo", &token, 0, payload)
+        .await
+        .unwrap();
+    let path = client
+        .ext_finalize(&handshake.session_id, "photo", &token)
+        .await
+        .unwrap();
+    assert_eq!(path, sync_root.join("Photos/new.jpg").display().to_string());
+    assert!(path.starts_with(&sync_root.display().to_string()));
+
+    let index = client.sync_index("Photos").await.unwrap();
+    assert_eq!(index.len(), 2);
+    assert!(index.iter().any(|f| f.relative_path == "new.jpg"));
 }
 
 #[tokio::test]

@@ -61,11 +61,13 @@ export interface FlingBridge {
   saveSettings(settings: Settings): Promise<Settings>;
 
   planSync(
+    peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,
   ): Promise<SyncPlan>;
   startSync(
+    peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,

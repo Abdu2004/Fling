@@ -17,6 +17,7 @@ are **not verified**.
 | Desktop binary links | Pass (`target/debug/fling`, 268 MB debug) |
 | App launches | Pass under Xvfb; exited only when the 18 s timeout killed it |
 | Native file/folder pickers return paths and sizes | Pass (commands compile; bridge/UI tested with the simulator) |
+| Remote sync index and destination | Pass (loopback handshake → chunk → finalize into `<data_dir>/sync/…`, then index sees it) |
 | Transfer between two shell instances | Pass (`tests/shell_transfer.rs`, 1 MiB real TLS, hashes compared) |
 | Linux installer bundles | Pass — `Fling_0.1.0_amd64.deb` (69.36 MiB, debug) |
 | Real discovery + transfer through the shell between two devices | **Not verified** — single host, fixed port |
@@ -167,9 +168,11 @@ tested.
   windows and clicking through the UI were not exercised.
 * **`TauriBridge` has no tests.** The 17 UI tests still run against the mock;
   the adapter is typechecked only.
-* **Sync is not usable from the UI.** `start_sync` needs a peer id the UI never
-  sends; plans use an empty remote index, so every file appears new. The core
-  lacks remote-folder indexing.
+* **Sync works but is not visually verified.** The screen selects a real peer,
+  fetches its index over the fast channel, and sends to a fixed
+  `<data_dir>/sync/<folder name>` destination. No scheduler, deletions or
+  two-way merge. The sync interaction was exercised through Testing Library,
+  not by looking at the running app.
 * **The join-token gate is wired but not surfaced.** Core rejects unsigned
   uploads when a token is configured and `send` accepts an optional
   `joinToken`, but settings cannot set a token and there is no QR scanner.

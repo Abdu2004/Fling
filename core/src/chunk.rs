@@ -161,6 +161,10 @@ pub struct ResumeManifest {
     pub files: BTreeMap<String, ManifestFile>,
     #[serde(default)]
     pub cancelled: bool,
+    /// Relative destination folder under `<data_dir>/sync` for sync sessions.
+    /// `None` means a normal transfer into the session download folder.
+    #[serde(default)]
+    pub sync_root: Option<String>,
     /// Unix seconds when the session was created.
     pub created_unix: u64,
 }
@@ -178,6 +182,7 @@ impl ResumeManifest {
             chunk_size,
             files: BTreeMap::new(),
             cancelled: false,
+            sync_root: None,
             created_unix: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())

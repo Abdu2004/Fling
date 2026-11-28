@@ -15,7 +15,8 @@ UI wiring are not built**.
 | History persists, searches, prunes and totals completed bytes | Pass (8 tests, real SQLite file) |
 | Settings save atomically, mode 0600, validate, quarantine corrupt files | Pass (8 tests) |
 | Android media index / share sheet / foreground service compile | **Not verified** — no Android SDK |
-| UI uses any of this | **Not built** — `apps/ui` and `apps/tauri` are empty |
+| UI uses any of this | **Not built at stage time**; wired in Stages 5/6 and finished by the follow-up below |
+| Remote index + sync destination | Pass (`sync_index_lists_the_destination_and_sync_lands_there`) |
 
 ## What was built
 
@@ -116,10 +117,40 @@ TEST_EXIT=0
    the test now looks up by path instead of index, which is also how callers
    should use it.
 
+## Follow-up — remote index and UI sync
+
+A plan used to compare against an empty remote list, so every file looked new,
+and `start_sync` needed a peer the UI never sent.
+
+* **Remote index.** `POST /api/fling/v1/index {root}` scans
+  `<data_dir>/sync/<root>` on the receiver, applies the same ignore rules and
+  returns `{files:[{relativePath,size,modifiedUnix}]}`. It sits behind the
+  join-token gate with the rest of the fast channel, and `root` goes through
+  `sanitize_relative_path`.
+* **Stable destination.** A fast-mode handshake may carry `syncRoot`; the
+  receiver records it in the session and its manifest and finalizes files into
+  `<data_dir>/sync/<root>/<relative path>` instead of a per-session download
+  folder. Resume after restart keeps the destination because it is persisted.
+* **Client/shell.** `PeerClient::sync_index()` fetches the real listing;
+  `SendOptions::sync_root` makes the orchestrator announce the destination.
+  `plan_sync`/`start_sync` take a peer id, fetch that peer's index, and the
+  local folder name becomes the remote destination name.
+* **UI.** The Sync screen has a target-device selector and scans/starts against
+  it; starting a sync lands on Transfers.
+
+```text
+sync_index_lists_the_destination_and_sync_lands_there ... ok
+core loopback 8 passed
+shell_transfer 1 passed
+UI 18 passed (includes sync scan → start → Transfers)
+```
+
 ## Limitations (explicit)
 
-* **No UI or Tauri commands.** Sync, history and settings are library APIs;
-  nothing calls them from an app yet. Stage 5/6 wiring is required.
+* **The remote folder is fixed.** Its name comes from the local folder, both
+  sides use `<data_dir>/sync/<name>`, and there is no picker for a different
+  remote location.
+* **No two-way merge, deletions or scheduling.** Sync remains a one-shot push.
 * **History is not recorded automatically.** The orchestrator emits events;
   the future shell must translate terminal events into `HistoryStore::record`.
   Without that, the history stays empty in a running app.

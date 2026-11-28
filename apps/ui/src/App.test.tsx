@@ -74,12 +74,21 @@ describe("Fling UI", () => {
     await user.click(screen.getByRole("button", { name: "Sent" }));
     expect(screen.getAllByText("Q4-report.pdf").length).toBeGreaterThan(0);
 
-    // Sync: the folder picker fills the path.
+    // Sync: the folder picker fills the path, scanning targets the selected
+    // peer, and starting a plan lands on the transfers screen.
     await user.click(navButton("Sync"));
     await user.click(screen.getByRole("button", { name: "Browse for folder" }));
     expect(screen.getByLabelText("Folder to sync")).toHaveValue(
       "~/Pictures/Fling Sync",
     );
+    expect(screen.getByLabelText("Sync target")).not.toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Scan folder" }));
+    await user.click(
+      await screen.findByRole("button", { name: /^Sync \d+ files?$/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Transfers" }),
+    ).toBeInTheDocument();
 
     // Settings: rename the device, save, and land back home with the new name.
     await user.click(navButton("Settings"));

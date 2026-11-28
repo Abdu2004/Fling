@@ -49,11 +49,17 @@ export interface AppState {
   saveSettings: (settings: Settings) => Promise<boolean>;
   clearHistory: () => Promise<void>;
   planSync: (
+    peerId: string,
     folder: string,
     policy: ConflictPolicy,
     metered: boolean,
   ) => Promise<void>;
-  startSync: (folder: string, policy: ConflictPolicy, metered: boolean) => Promise<void>;
+  startSync: (
+    peerId: string,
+    folder: string,
+    policy: ConflictPolicy,
+    metered: boolean,
+  ) => Promise<void>;
   toast: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: string) => void;
 }
@@ -222,10 +228,10 @@ export function createAppStore(bridge: FlingBridge) {
       get().toast("History cleared", "info");
     },
 
-    planSync: async (folder, policy, metered) => {
+    planSync: async (peerId, folder, policy, metered) => {
       set({ syncBusy: true, syncError: null });
       try {
-        const plan = await bridge.planSync(folder, policy, metered);
+        const plan = await bridge.planSync(peerId, folder, policy, metered);
         set({ syncPlan: plan });
       } catch (error) {
         set({ syncPlan: null, syncError: errorMessage(error, "Could not scan folder") });
@@ -234,10 +240,10 @@ export function createAppStore(bridge: FlingBridge) {
       }
     },
 
-    startSync: async (folder, policy, metered) => {
+    startSync: async (peerId, folder, policy, metered) => {
       set({ syncBusy: true, syncError: null });
       try {
-        await bridge.startSync(folder, policy, metered);
+        await bridge.startSync(peerId, folder, policy, metered);
         set({ route: "transfers" });
       } catch (error) {
         set({ syncError: errorMessage(error, "Sync could not start") });

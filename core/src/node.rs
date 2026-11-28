@@ -91,6 +91,8 @@ pub struct Session {
     /// Guarded so concurrent per-file uploads can mark completion safely.
     pub files: Mutex<HashMap<String, SessionFile>>,
     pub dir: PathBuf,
+    /// Sync destination under `<data_dir>/sync`, when this is a sync session.
+    pub sync_root: Option<String>,
     pub created: Instant,
     pub cancelled: AtomicBool,
 }
@@ -182,6 +184,28 @@ impl Node {
         info: DeviceInfo,
         files: BTreeMap<String, crate::model::FileDto>,
     ) -> Result<Arc<Session>> {
+        self.begin_session_with_sync(info, files, None).await
+    }
+
+    /// Begin a session that lands in `<data_dir>/sync/<sync_root>` instead of
+    /// a per-session download folder. Used by folder sync.
+    pub(crate) async fn begin_session_for_sync(
+        &self,
+        info: DeviceInfo,
+        files: BTreeMap<String, crate::model::FileDto>,
+        sync_root: String,
+    ) -> Result<Arc<Session>> {
+        let parts = crate::util::sanitize_relative_path(&sync_root)?;
+        self.begin_session_with_sync(info, files, Some(parts.join("/")))
+            .await
+    }
+
+    async fn begin_session_with_sync(
+        &self,
+        info: DeviceInfo,
+        files: BTreeMap<String, crate::model::FileDto>,
+        sync_root: Option<String>,
+    ) -> Result<Arc<Session>> {
         {
             let sessions = self.sessions.lock().unwrap();
             if sessions.len() >= self.config.max_sessions {
@@ -253,6 +277,7 @@ impl Node {
             peer: info,
             files: Mutex::new(session_files),
             dir,
+            sync_root,
             created: Instant::now(),
             cancelled: AtomicBool::new(false),
         });

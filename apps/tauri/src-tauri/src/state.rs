@@ -256,16 +256,27 @@ impl AppState {
             .collect()
     }
 
-    pub fn build_plan(
+    pub async fn build_plan(
         &self,
+        peer_id: &str,
         folder: &str,
         policy: ConflictPolicy,
         metered: bool,
     ) -> Result<SyncPlan, String> {
-        let remote: Vec<fling_core::sync::RemoteFile> = Vec::new();
+        let peer = self
+            .peer(peer_id)
+            .ok_or_else(|| "choose a sync target first".to_string())?;
         let rules = fling_core::sync::IgnoreRules::default();
         let folder = Self::expand_path(folder);
         let local = fling_core::sync::scan_folder(&folder, &rules).map_err(|e| e.to_string())?;
+        let root_name = fling_core::sync::sync_root_name(&folder).map_err(|e| e.to_string())?;
+        let client = fling_core::PeerClient::from_device(&peer.info, peer.addr)
+            .map_err(|e| e.to_string())?
+            .with_pinned_fingerprint(peer.info.fingerprint.clone());
+        let remote = client
+            .sync_index(&root_name)
+            .await
+            .map_err(|e| e.to_string())?;
         let metered_policy = self.settings.lock().unwrap().metered_policy;
         Ok(SyncPlan::build_with_network(
             folder,

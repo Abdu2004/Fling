@@ -76,6 +76,7 @@ pub fn router(node: Arc<Node>) -> Router {
             post(chunk).layer(DefaultBodyLimit::disable()),
         )
         .route(&format!("{EXT_PREFIX}/finalize"), post(finalize))
+        .route(&format!("{EXT_PREFIX}/index"), post(index))
         .route(&format!("{EXT_PREFIX}/cancel"), post(cancel))
         .layer(axum::middleware::from_fn_with_state(
             guard_node,
@@ -90,6 +91,8 @@ struct HandshakeRequest {
     info: DeviceInfo,
     #[serde(default)]
     chunk_size: Option<u64>,
+    #[serde(default)]
+    sync_root: Option<String>,
     files: Vec<HandshakeFile>,
 }
 
@@ -155,12 +158,21 @@ async fn handshake(
         })
         .collect();
 
-    let session = state.node.begin_session(req.info, dto_files).await?;
+    let session = match req.sync_root {
+        Some(root) => {
+            state
+                .node
+                .begin_session_for_sync(req.info, dto_files, root)
+                .await?
+        }
+        None => state.node.begin_session(req.info, dto_files).await?,
+    };
     let mut manifest = ResumeManifest::new(
         session.id.clone(),
         session.peer.fingerprint.clone(),
         chunk_size,
     );
+    manifest.sync_root = session.sync_root.clone();
     let mut tokens = BTreeMap::new();
     {
         let files = session.files.lock().unwrap();
@@ -188,6 +200,38 @@ async fn handshake(
         files: tokens,
     })
     .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IndexRequest {
+    root: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IndexResponse {
+    files: Vec<crate::sync::RemoteFile>,
+}
+
+/// List what the peer already has in one sync destination.
+async fn index(
+    State(state): State<ExtState>,
+    Json(req): Json<IndexRequest>,
+) -> std::result::Result<Response, ApiError> {
+    let parts = sanitize_relative_path(&req.root)?;
+    let root = state
+        .node
+        .config
+        .data_dir
+        .join("sync")
+        .join(parts.join("/"));
+    let files = std::fs::read_dir(&root)
+        .ok()
+        .map(|_| crate::sync::scan_folder(&root, &crate::sync::IgnoreRules::default()))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Json(IndexResponse { files }).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -431,7 +475,10 @@ async fn finalize(
     let components = sanitize_relative_path(&file.file_name)?;
     let file_name = components.last().cloned().unwrap_or_else(|| "file".into());
     let parent_rel = &components[..components.len().saturating_sub(1)];
-    let mut parent = dir.clone();
+    let mut parent = match &manifest.sync_root {
+        Some(root) => state.node.config.data_dir.join("sync").join(root),
+        None => dir.clone(),
+    };
     for c in parent_rel {
         parent.push(c);
     }
