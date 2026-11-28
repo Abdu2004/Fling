@@ -3,8 +3,9 @@
 //! Every command returns JSON-friendly DTOs; errors are plain strings the UI
 //! surfaces as a toast. File bytes never cross this boundary.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::UNIX_EPOCH;
 
 use fling_core::history::{TransferDirection, TransferStatus};
 use fling_core::qr::ConnectionDescriptor;
@@ -244,6 +245,262 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     Ok(path
         .and_then(|file_path| file_path.into_path().ok())
         .map(|path| path.display().to_string()))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiFsRoot {
+    id: String,
+    label: String,
+    path: String,
+    storage: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiFsEntry {
+    id: String,
+    name: String,
+    path: String,
+    kind: String,
+    size: u64,
+    modified: u64,
+    hidden: bool,
+    child_count: Option<u64>,
+    duration_secs: Option<u64>,
+}
+
+fn home_dir() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+        .ok_or_else(|| "cannot locate the home folder".to_string())
+}
+
+fn file_kind(name: &str, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "folder";
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "heic" | "svg" => "image",
+        "mp4" | "mkv" | "mov" | "webm" | "avi" => "video",
+        "mp3" | "wav" | "flac" | "m4a" | "ogg" | "opus" => "audio",
+        "pdf" => "pdf",
+        "doc" | "docx" => "doc",
+        "xls" | "xlsx" => "sheet",
+        "ppt" | "pptx" => "slide",
+        "txt" | "md" | "rtf" => "text",
+        "zip" | "rar" | "7z" | "tar" | "gz" => "archive",
+        "apk" => "apk",
+        "js" | "ts" | "tsx" | "rs" | "py" | "json" | "html" | "css" | "sh" => "code",
+        _ => "other",
+    }
+}
+
+fn fs_entry(path: &Path) -> Option<UiFsEntry> {
+    let meta = path.metadata().ok()?;
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let is_dir = meta.is_dir();
+    let child_count = if is_dir {
+        std::fs::read_dir(path)
+            .ok()
+            .map(|entries| entries.filter_map(|entry| entry.ok()).take(50_000).count() as u64)
+    } else {
+        None
+    };
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let path_text = path.to_string_lossy().to_string();
+    Some(UiFsEntry {
+        id: path_text.clone(),
+        name: name.clone(),
+        path: path_text,
+        kind: file_kind(&name, is_dir).to_string(),
+        size: if is_dir { 0 } else { meta.len() },
+        modified,
+        hidden: name.starts_with('.'),
+        child_count,
+        duration_secs: None,
+    })
+}
+
+fn quick_root(home: &Path, label: &str, relative: &str) -> Option<UiFsRoot> {
+    let path = home.join(relative);
+    path.is_dir().then(|| UiFsRoot {
+        id: path.to_string_lossy().to_string(),
+        label: label.to_string(),
+        path: path.to_string_lossy().to_string(),
+        storage: "quick".to_string(),
+    })
+}
+
+#[tauri::command]
+pub async fn list_roots() -> Result<Vec<UiFsRoot>, String> {
+    let home = home_dir()?;
+    let mut roots = vec![UiFsRoot {
+        id: home.to_string_lossy().to_string(),
+        label: "Internal Storage".to_string(),
+        path: home.to_string_lossy().to_string(),
+        storage: "internal".to_string(),
+    }];
+    for (label, rel) in [
+        ("Downloads", "Downloads"),
+        ("DCIM", "DCIM"),
+        ("Documents", "Documents"),
+        ("Pictures", "Pictures"),
+        ("Music", "Music"),
+        ("Videos", "Videos"),
+    ] {
+        if let Some(root) = quick_root(&home, label, rel) {
+            roots.push(root);
+        }
+    }
+    #[cfg(windows)]
+    {
+        for letter in b'A'..=b'Z' {
+            let drive = format!("{}:\\", letter as char);
+            let path = PathBuf::from(&drive);
+            if path.exists() {
+                roots.push(UiFsRoot {
+                    id: drive.clone(),
+                    label: format!("{} drive", letter as char),
+                    path: drive,
+                    storage: if letter == b'C' { "internal" } else { "sd" }.to_string(),
+                });
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    for base in ["/media", "/run/media"] {
+        let Ok(entries) = std::fs::read_dir(base) else {
+            continue;
+        };
+        for entry in entries.flatten().take(4) {
+            let path = entry.path();
+            if path.is_dir() {
+                roots.push(UiFsRoot {
+                    id: path.to_string_lossy().to_string(),
+                    label: entry.file_name().to_string_lossy().to_string(),
+                    path: path.to_string_lossy().to_string(),
+                    storage: "sd".to_string(),
+                });
+            }
+        }
+    }
+    Ok(roots)
+}
+
+#[tauri::command]
+pub async fn list_directory(path: String) -> Result<Vec<UiFsEntry>, String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(format!("{path} is not a folder"));
+    }
+    let entries = std::fs::read_dir(&dir).map_err(|err| err.to_string())?;
+    let mut out: Vec<UiFsEntry> = entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| fs_entry(&entry.path()))
+        .collect();
+    out.sort_by(|a, b| {
+        let folder_order = (a.kind == "folder").cmp(&(b.kind == "folder"));
+        folder_order
+            .reverse()
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    out.truncate(20_000);
+    Ok(out)
+}
+
+fn collect_media(dir: &Path, wanted: &[&str], depth: u8, out: &mut Vec<UiFsEntry>) {
+    if depth == 0 || out.len() >= 4_000 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= 4_000 {
+            return;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_media(&path, wanted, depth - 1, out);
+            continue;
+        }
+        let ext = name
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .unwrap_or_default();
+        if wanted.contains(&ext.as_str()) {
+            if let Some(item) = fs_entry(&path) {
+                out.push(item);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn list_media(kind: String) -> Result<Vec<UiFsEntry>, String> {
+    let home = home_dir()?;
+    let (dirs, extensions): (Vec<&str>, Vec<&str>) = match kind.as_str() {
+        "apps" => (vec!["Downloads"], vec!["apk"]),
+        "photos" => (
+            vec!["Pictures", "DCIM"],
+            vec!["jpg", "jpeg", "png", "gif", "webp", "heic", "svg"],
+        ),
+        "videos" => (
+            vec!["Videos", "Movies", "DCIM"],
+            vec!["mp4", "mkv", "mov", "webm", "avi"],
+        ),
+        "music" => (
+            vec!["Music"],
+            vec!["mp3", "wav", "flac", "m4a", "ogg", "opus"],
+        ),
+        _ => return Err("unknown media tab".to_string()),
+    };
+    let mut out = Vec::new();
+    for dir in dirs {
+        let path = home.join(dir);
+        if path.is_dir() {
+            collect_media(&path, &extensions, 6, &mut out);
+        }
+    }
+    out.sort_by_key(|item| std::cmp::Reverse(item.modified));
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn open_path(path: String) -> Result<bool, String> {
+    let target = PathBuf::from(&path);
+    if !target.exists() {
+        return Err("that file no longer exists".to_string());
+    }
+    #[cfg(target_os = "linux")]
+    let result = std::process::Command::new("xdg-open").arg(&target).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(&target).spawn();
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer").arg(&target).spawn();
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let result: std::io::Result<std::process::Child> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "opening a path is not implemented on this platform",
+    ));
+    result.map(|_| true).map_err(|err| err.to_string())
 }
 
 #[tauri::command]

@@ -10,6 +10,8 @@ import type {
   TransferFile,
 } from "../types";
 import type { FileToSend, FlingBridge } from "./types";
+import type { FsEntry, FsRoot, PickerTab } from "../files/types";
+import { MOCK_ROOTS, mockEntries, mockMedia } from "../files/mockData";
 
 export interface MockOptions {
   /** Resolve every action immediately and schedule no timers (tests). */
@@ -294,6 +296,26 @@ export class MockBridge implements FlingBridge {
 
   async pickFolder(): Promise<string | null> {
     return "~/Pictures/Fling Sync";
+  }
+
+  async listRoots(): Promise<FsRoot[]> {
+    return MOCK_ROOTS;
+  }
+
+  async listFiles(path: string): Promise<FsEntry[]> {
+    return mockEntries(path);
+  }
+
+  async listMedia(tab: Exclude<PickerTab, "files">): Promise<FsEntry[]> {
+    return mockMedia(tab);
+  }
+
+  async openPath(_path: string): Promise<boolean> {
+    return true;
+  }
+
+  fileUrl(_path: string): string | null {
+    return null;
   }
 
   async send(deviceId: string, files: FileToSend[]): Promise<Transfer> {

@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  /* Product breakpoints: phone < 700, tablet 700-1100, desktop > 1100. */
+  --breakpoint-tab: 700px;
+  --breakpoint-desk: 1100px;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -137,6 +143,11 @@ body {
 
 @utility rise {
   animation: fling-rise 240ms ease-out both;
+}
+
+@utility touch-target {
+  min-width: 48px;
+  min-height: 48px;
 }
 
 @media (prefers-reduced-motion: reduce) {

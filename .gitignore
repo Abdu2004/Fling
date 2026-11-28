@@ -6,6 +6,10 @@
 node_modules/
 dist/
 storybook-static/
+test-results/
+playwright-report/
+test-results/
+playwright-report/
 
 # Generated runtime data (device keys, downloads)
 .fling/

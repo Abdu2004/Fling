@@ -29,6 +29,7 @@ export function SendScreen() {
   const refresh = useAppStore((state) => state.refreshDevices);
   const sendTo = useAppStore((state) => state.sendTo);
   const pickFiles = useAppStore((state) => state.pickFiles);
+  const openPicker = useAppStore((state) => state.openPicker);
 
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<Device | null>(null);
@@ -128,7 +129,7 @@ export function SendScreen() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="grid gap-2 tab:grid-cols-2">
           {filtered.map((device) => (
             <li key={device.id}>
               <button
@@ -193,14 +194,23 @@ export function SendScreen() {
           </div>
         ) : null}
 
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            className="flex-1"
+            onClick={() => {
+              setTarget(null);
+              openPicker("files");
+            }}
+          >
+            <PlusIcon size={16} /> Browse files
+          </Button>
           <Button
             variant="secondary"
             className="flex-1"
             loading={picking}
             onClick={() => void chooseFiles()}
           >
-            <PlusIcon size={16} /> Choose files
+            System picker
           </Button>
         </div>
 

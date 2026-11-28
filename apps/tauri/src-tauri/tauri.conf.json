@@ -24,7 +24,18 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' asset: data:; media-src 'self' asset: blob:; frame-src 'self' asset:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/**",
+          "$DOWNLOAD/**",
+          "$DOCUMENT/**",
+          "$PICTURE/**",
+          "$VIDEO/**",
+          "$AUDIO/**"
+        ]
+      }
     }
   },
   "bundle": {

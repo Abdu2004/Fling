@@ -61,6 +61,8 @@ src-tauri/
 | `start_receiving` / `stop_receiving` | QR descriptor + connection state |
 | `send` | files/folders by path to a discovered peer |
 | `pick_files` / `pick_folder` | native dialogs returning paths, names and sizes |
+| `list_roots` / `list_directory` / `list_media` | metadata-only filesystem browsing |
+| `open_path` | hand a file/folder to the system viewer |
 | `pause_transfer` / `resume_transfer` / `cancel_transfer` | session control |
 | `respond_to_request` | accept/decline an incoming request |
 | `history` / `clear_history` | SQLite-backed metadata |

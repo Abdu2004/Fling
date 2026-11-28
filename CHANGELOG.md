@@ -27,7 +27,10 @@
   panel, incoming-request approval, light/dark themes and a typed bridge with
   an in-memory simulator.
 
-- Tauri 2 desktop shell (Stage 6): 15 commands and 9 events over the real
+- Adaptive UI and a Files explorer: phone tabs/full-screen picker, tablet
+  rail, desktop sidebar/DnD/shortcuts, storage browsing, previews, shared
+  selection tray and metadata-only native listings.
+- Tauri 2 desktop shell (Stage 6): 21 commands and 9 events over the real
   core, persisted settings/history, incoming-request approval, and a Linux
   debug `.deb` that boots under Xvfb.
 - `NodeEvent::UploadAccepted` so the shell can tie an accepted request to its

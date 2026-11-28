@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ConflictPolicy,
@@ -13,6 +13,7 @@ import type {
   TransferStatus,
 } from "../types";
 import type { FileToSend, FlingBridge } from "./types";
+import type { FsEntry, FsRoot, PickerTab } from "../files/types";
 
 interface Bootstrap {
   device: Device;
@@ -284,6 +285,30 @@ export class TauriBridge implements FlingBridge {
 
   async pickFolder(): Promise<string | null> {
     return invoke<string | null>("pick_folder");
+  }
+
+  async listRoots(): Promise<FsRoot[]> {
+    return invoke<FsRoot[]>("list_roots");
+  }
+
+  async listFiles(path: string): Promise<FsEntry[]> {
+    return invoke<FsEntry[]>("list_directory", { path });
+  }
+
+  async listMedia(tab: Exclude<PickerTab, "files">): Promise<FsEntry[]> {
+    return invoke<FsEntry[]>("list_media", { kind: tab });
+  }
+
+  async openPath(path: string): Promise<boolean> {
+    return invoke<boolean>("open_path", { path });
+  }
+
+  fileUrl(path: string): string | null {
+    try {
+      return convertFileSrc(path);
+    } catch {
+      return null;
+    }
   }
 
   async send(

@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { FlingBridge, FileToSend } from "../bridge";
 import { createBridge } from "../bridge";
+import type { FsEntry, PickerTab } from "../files/types";
+import { toggleSelection as toggleEntryIn } from "../files/browser";
 import type {
   ConflictPolicy,
   ConnectionState,
@@ -27,6 +29,9 @@ export interface AppState {
   syncPlan: SyncPlan | null;
   syncBusy: boolean;
   syncError: string | null;
+  selection: FsEntry[];
+  pickerOpen: boolean;
+  pickerTab: PickerTab;
 
   init: () => Promise<void>;
   dispose: () => void;
@@ -36,6 +41,17 @@ export interface AppState {
   stopReceiving: () => Promise<void>;
   pickFiles: () => Promise<FileToSend[]>;
   pickFolder: () => Promise<string | null>;
+  openPicker: (tab?: PickerTab) => void;
+  closePicker: () => void;
+  setPickerTab: (tab: PickerTab) => void;
+  toggleSelected: (entry: FsEntry) => void;
+  replaceSelection: (entries: FsEntry[]) => void;
+  clearSelection: () => void;
+  fileUrl: (path: string) => string | null;
+  listRoots: () => Promise<import("../files/types").FsRoot[]>;
+  listFiles: (path: string) => Promise<FsEntry[]>;
+  listMedia: (tab: Exclude<PickerTab, "files">) => Promise<FsEntry[]>;
+  openPath: (path: string) => Promise<boolean>;
   sendTo: (
     deviceId: string,
     files: FileToSend[],
@@ -75,13 +91,30 @@ const idleConnection: ConnectionState = {
 
 let toastCounter = 0;
 
+const ROUTES: Route[] = [
+  "home",
+  "send",
+  "receive",
+  "transfers",
+  "history",
+  "files",
+  "sync",
+  "settings",
+];
+
+export function routeFromHash(): Route {
+  if (typeof window === "undefined") return "home";
+  const candidate = window.location.hash.replace(/^#\/?/, "");
+  return ROUTES.includes(candidate as Route) ? (candidate as Route) : "home";
+}
+
 export function createAppStore(bridge: FlingBridge) {
   let initialized = false;
   const unsubscribers: Array<() => void> = [];
 
   return create<AppState>()((set, get) => ({
     ready: false,
-    route: "home",
+    route: routeFromHash(),
     devices: [],
     transfers: [],
     history: [],
@@ -92,6 +125,9 @@ export function createAppStore(bridge: FlingBridge) {
     syncPlan: null,
     syncBusy: false,
     syncError: null,
+    selection: [],
+    pickerOpen: false,
+    pickerTab: "files",
 
     init: async () => {
       if (initialized) return;
@@ -124,10 +160,18 @@ export function createAppStore(bridge: FlingBridge) {
     dispose: () => {
       unsubscribers.forEach((fn) => fn());
       unsubscribers.length = 0;
-      bridge.dispose();
+      // Keep the bridge alive: React StrictMode mounts effects twice in
+      // development, and disposing discovery timers would leave the app with
+      // zero devices forever. Re-init re-subscribes to the same bridge.
+      initialized = false;
     },
 
-    navigate: (route) => set({ route }),
+    navigate: (route) => {
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", `#${route}`);
+      }
+      set({ route, pickerOpen: false });
+    },
 
     refreshDevices: async () => {
       try {
@@ -169,6 +213,19 @@ export function createAppStore(bridge: FlingBridge) {
         return null;
       }
     },
+
+    openPicker: (tab = "files") => set({ pickerOpen: true, pickerTab: tab }),
+    closePicker: () => set({ pickerOpen: false }),
+    setPickerTab: (pickerTab) => set({ pickerTab }),
+    toggleSelected: (entry) =>
+      set((state) => ({ selection: toggleEntryIn(state.selection, entry) })),
+    replaceSelection: (selection) => set({ selection }),
+    clearSelection: () => set({ selection: [] }),
+    fileUrl: (path) => bridge.fileUrl(path),
+    listRoots: () => bridge.listRoots(),
+    listFiles: (path) => bridge.listFiles(path),
+    listMedia: (tab) => bridge.listMedia(tab),
+    openPath: (path) => bridge.openPath(path),
 
     sendTo: async (deviceId, files, joinToken) => {
       try {

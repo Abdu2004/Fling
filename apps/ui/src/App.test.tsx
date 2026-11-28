@@ -45,7 +45,7 @@ describe("Fling UI", () => {
       screen.getByRole("dialog", { name: /Send to Studio PC/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Choose files first/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Choose files" }));
+    await user.click(screen.getByRole("button", { name: "System picker" }));
     expect(screen.getByText("holiday-photo.jpg")).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: /Send 2 files/ }),

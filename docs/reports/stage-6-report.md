@@ -9,17 +9,18 @@ are **not verified**.
 
 | Criterion | Result |
 |---|---|
-| Tauri 2 shell with typed commands for every UI action | Pass (15 commands) |
+| Tauri 2 shell with typed commands for every UI action | Pass (21 commands) |
 | Core events forwarded to the webview | Pass (9 `fling://*` channels) |
 | Settings and history actually persisted by the running app | Pass (files created on boot; tests) |
 | Incoming accept/decline wired to the core request flow | Pass (commands + tests; live flow unverified) |
-| `cargo fmt`, clippy and all Rust tests clean | Pass (100 tests, clippy `-D warnings`) |
+| `cargo fmt`, clippy and all Rust tests clean | Pass (105 tests, clippy `-D warnings`) |
 | Desktop binary links | Pass (`target/debug/fling`, 268 MB debug) |
 | App launches | Pass under Xvfb; exited only when the 18 s timeout killed it |
 | Native file/folder pickers return paths and sizes | Pass (commands compile; bridge/UI tested with the simulator) |
+| Metadata-only file listings (`list_roots`/`list_directory`/`list_media`) | Pass (commands compile; browser uses the mock; native listing not visually exercised) |
 | Remote sync index and destination | Pass (loopback handshake → chunk → finalize into `<data_dir>/sync/…`, then index sees it) |
 | Transfer between two shell instances | Pass (`tests/shell_transfer.rs`, 1 MiB real TLS, hashes compared) |
-| Linux installer bundles | Pass — `Fling_0.1.0_amd64.deb` (69.36 MiB, debug) |
+| Linux installer bundles | Pass — `Fling_0.1.0_amd64.deb` (72.03 MiB, debug) |
 | Real discovery + transfer through the shell between two devices | **Not verified** — single host, fixed port |
 | Windows installer / Android APK | **Not built** — no Windows toolchain or Android SDK |
 | CI workflow executes | **Not verified** — added but never run |
@@ -39,11 +40,12 @@ are **not verified**.
   the failure through `fling://error`, and refuses receive/send actions.
 * Discovery announces every 3 s and stores peers by certificate fingerprint.
 
-### Commands (17)
+### Commands (21)
 `bootstrap`, `discover`, `start_receiving`, `stop_receiving`, `send`,
-`pick_files`, `pick_folder`, `pause_transfer`, `resume_transfer`,
-`cancel_transfer`, `respond_to_request`, `history`, `clear_history`,
-`get_settings`, `save_settings`, `plan_sync`, `start_sync`.
+`pick_files`, `pick_folder`, `list_roots`, `list_directory`, `list_media`,
+`open_path`, `pause_transfer`, `resume_transfer`, `cancel_transfer`,
+`respond_to_request`, `history`, `clear_history`, `get_settings`,
+`save_settings`, `plan_sync`, `start_sync`.
 
 ### Events (9)
 `fling://devices`, `fling://connection`, `fling://incoming`,
@@ -92,8 +94,15 @@ APP_EXIT=124          # killed by timeout, i.e. it stayed running
 
 $ npx @tauri-apps/cli@^2 build --debug --bundles deb
 Finished 1 bundle at:
-  target/debug/bundle/deb/Fling_0.1.0_amd64.deb (69.36 MiB)
+  target/debug/bundle/deb/Fling_0.1.0_amd64.deb (72.03 MiB)
 BUNDLE=0
+
+$ Xvfb :99 -screen 0 1280x900x24 &
+$ timeout 12s env DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+    WEBKIT_DISABLE_DMABUF_RENDERER=1 FLING_DATA_DIR=/tmp/fling-ui-test \
+    FLING_PORT=54888 ./target/debug/fling
+APP_EXIT=124          # still running when the timeout stopped it
+/tmp/fling-ui-test: history.db  identity.json  settings.json
 ```
 
 `.deb` metadata:
@@ -110,6 +119,19 @@ usr/share/icons/hicolor/{32x32,64x64,128x128,128x128@2x}/apps/fling.png
 
 The first boot created the identity, default settings and the SQLite database
 without external calls, confirming startup wiring beyond a compile check.
+
+## Follow-up 3 — adaptive UI and Files shell
+
+The desktop shell was rebuilt after the Stage 5 adaptive/Files pass. Asset
+protocol support is enabled for previews (`protocol-asset`), the CSP allows
+`asset:` for images, media and frames, and four metadata commands were added
+(`list_roots`, `list_directory`, `list_media`, `open_path`). The shell now has
+21 commands. The UI production bundle is 361 kB (110 kB gzip).
+
+The boot test above re-ran with the new binary; Playwright screenshots in
+`docs/reports/screens/` exercise the UI in Chromium, not inside WebKit. Native
+listing, opening real files and Android/Windows drive enumeration remain
+unverified on hardware.
 
 ## Follow-up 1 — native picker and two-instance transfer
 

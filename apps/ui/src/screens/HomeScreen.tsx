@@ -5,9 +5,11 @@ import { Badge, Card, Stat, cx } from "../components/ui";
 import { DeviceAvatar } from "../components/DeviceAvatar";
 import {
   ChevronRightIcon,
+  FileIcon,
   HistoryIcon,
   ReceiveIcon,
   SendIcon,
+  SyncIcon,
   WifiIcon,
 } from "../components/Icons";
 import { humanBytes, percent, timeAgo } from "../lib/format";
@@ -122,6 +124,23 @@ export function HomeScreen() {
         />
       </div>
 
+      <div className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => navigate("files")}
+          className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-line bg-surface/80 px-4 text-left text-sm font-medium transition-colors hover:border-primary/40"
+        >
+          <FileIcon size={19} className="text-primary" /> Files
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("sync")}
+          className="flex min-h-14 items-center gap-2.5 rounded-2xl border border-line bg-surface/80 px-4 text-left text-sm font-medium transition-colors hover:border-primary/40"
+        >
+          <SyncIcon size={19} className="text-primary" /> Folder sync
+        </button>
+      </div>
+
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold tracking-wide">Nearby devices</h2>
@@ -141,13 +160,13 @@ export function HomeScreen() {
             Looking for devices on this network…
           </Card>
         ) : (
-          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {devices.slice(0, 3).map((device) => (
               <button
                 key={device.id}
                 type="button"
                 onClick={() => navigate("send")}
-                className="min-w-[158px] text-left sm:min-w-0"
+                className="min-w-0 text-left"
               >
                 <Card className="h-full p-4 transition-colors hover:border-primary/40">
                   <DeviceAvatar device={device} />

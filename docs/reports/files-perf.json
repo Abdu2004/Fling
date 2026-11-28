@@ -1,0 +1,18 @@
+{
+  "measuredAt": "2026-11-28T22:28:26.754Z",
+  "viewport": "1440x1000",
+  "screens": "files/Downloads",
+  "mockFiles": 10008,
+  "renderedRows": 160,
+  "domNodes": 3197,
+  "frames": 180,
+  "avgFps": 45.26593738211996,
+  "p50FrameMs": 16.700000000186265,
+  "p95FrameMs": 41.700000000186265,
+  "worstFrameMs": 265.40000000037253,
+  "heapBeforeMb": 15.50822639465332,
+  "heapAfterMb": 17.6484375,
+  "heapDeltaMb": 2.1402111053466797,
+  "heapAvailable": true,
+  "horizontalOverflow": 0
+}

@@ -8,6 +8,7 @@ import type {
   SyncPlan,
   Transfer,
 } from "../types";
+import type { FsEntry, FsRoot, PickerTab } from "../files/types";
 
 export interface FileToSend {
   name: string;
@@ -37,6 +38,14 @@ export interface FlingBridge {
   pickFiles(): Promise<FileToSend[]>;
   /** Native folder picker for sync. */
   pickFolder(): Promise<string | null>;
+
+  /** Metadata-only file browsing; file bytes never cross this bridge. */
+  listRoots(): Promise<FsRoot[]>;
+  listFiles(path: string): Promise<FsEntry[]>;
+  listMedia(tab: Exclude<PickerTab, "files">): Promise<FsEntry[]>;
+  openPath(path: string): Promise<boolean>;
+  /** Asset URL for thumbnails/previews, when the shell supports it. */
+  fileUrl(path: string): string | null;
 
   send(
     deviceId: string,

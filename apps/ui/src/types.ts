@@ -128,6 +128,7 @@ export type Route =
   | "receive"
   | "transfers"
   | "history"
+  | "files"
   | "sync"
   | "settings";
 

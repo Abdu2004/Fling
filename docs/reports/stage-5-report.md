@@ -1,8 +1,8 @@
 # Stage 5 report — shared UI, design system, screens
 
-Date: 2026-11-25
-Status: **UI built and tested headlessly; not viewed in a browser** (no Chrome
-on this host). No Tauri bridge yet, so it runs on a mock backend.
+Date: 2026-11-25, updated 2026-11-28
+Status: **UI built, now browser-verified with Playwright screenshots.** It
+still runs on the mock bridge in the browser; the Tauri shell is Stage 6.
 
 ## Gate criteria and result
 
@@ -16,9 +16,9 @@ on this host). No Tauri bridge yet, so it runs on a mock backend.
 | State handling for discovery, transfers, settings, sync | Pass (Zustand store, 11 tests) |
 | App renders and all routes navigate | Pass (1 app-level test) |
 | Typecheck and production build | Pass |
-| Visual review in a real browser | **Not done** — no Chrome/Playwright |
+| Visual review in a real browser | Pass — Chromium screenshots at 390/820/1440 px, light and dark (follow-up below) |
 | Storybook | **Not done** — deviation, explained below |
-| Playwright end-to-end | **Not done** — no browser |
+| Playwright end-to-end | Pass — 8 browser tests, including screenshots, cross-tab selection and 10k-file perf |
 | Tauri/native bridge | **Not done** — Stage 6 |
 
 ## What was built
@@ -143,3 +143,74 @@ This is recorded as a gap, not a pass. `npm run dev` serves the app on
 * **No i18n**, no Android back-button handling, no Windows tray integration.
 * **Bundle is unoptimised** (single 307 kB chunk). Code-splitting was not a
   Stage 5 requirement.
+
+## Follow-up 2026-11-28 — adaptive UI and Files explorer
+
+Both requested parts are implemented in the shared UI. The browser preview
+uses `MockBridge`; native behaviour (haptics, SAF, Windows drives, real codecs)
+still needs device testing.
+
+### Part 1 — adaptive layout
+
+* **Phone (<700 px):** four bottom tabs (Nearby, Send, Transfers, Settings),
+  48 px minimum targets, and a full-screen picker with Apps/Photos/Videos/
+  Music/Files tabs. Selecting a file calls `navigator.vibrate` where supported,
+  shows a floating tray with count/bytes, and sends from the tray.
+* **Tablet (700–1100 px):** icon rail on the left; Home, Send, sync and
+  storage cards use two-column grids.
+* **Desktop (>1100 px):** 256 px sidebar, wider content, a two-pane Files view,
+  a drag-and-drop overlay with hover feedback, and right-click menus on files.
+  Shortcuts: `Ctrl/Cmd+1..4` switch main tabs, `Ctrl/Cmd+K` opens the picker,
+  `Ctrl/Cmd+F` focuses search, `Esc` closes the picker.
+* **Evidence:** 62 screenshots in `docs/reports/screens/` at 390×844,
+  820×1180 and 1440×1000, both themes, for all eight screens plus picker and
+  Files list/grid. Every capture asserts `scrollWidth <= innerWidth + 1`.
+
+### Part 2 — Files explorer
+
+* Storage roots and quick links; breadcrumb and back navigation; list/grid;
+  sort by name/date/size/type (ascending/descending); search current folder;
+  hidden-files toggle; paged lazy loading; item counts, size and date.
+* Distinct coloured glyphs per type, image/video thumbnails and audio art.
+  Previews for image, video, audio, PDF and text; other types hand off to the
+  system viewer. File bytes never cross the JS bridge — previews use Tauri
+  asset URLs; the mock uses generated data URLs.
+* Long-press multi-select, per-row checkboxes, select all/invert, one shared
+  selection tray across every picker tab, and folder sends that preserve
+  structure. Context menu: Open, Preview, Select, Send, Share (copies path),
+  Copy path, Details.
+* Native listeners: `list_roots`, `list_directory`, `list_media` and
+  `open_path` return metadata only. Asset protocol and media/frame CSP entries
+  were enabled for thumbnails and playback.
+
+```text
+$ cd apps/ui && npx tsc --noEmit
+TSC_EXIT=0
+$ npx vitest run
+Test Files 4 passed (4) · Tests 25 passed (25)
+$ npx playwright test e2e/screenshots.spec.ts
+8 passed (1.4m)
+[files-perf] renderedRows=160 domNodes=3197 avgFps=45.3 p95=41.7ms
+            heapDelta=+2.14MB horizontalOverflow=0
+```
+
+`docs/reports/files-perf.json` is the machine-readable performance record.
+The browser auto-loads at most 160 rows, uses `content-visibility` for offscreen
+rows, and then requires the explicit Load more button.
+
+### Remaining gaps after the follow-up
+
+* **Haptics, long-press touch, SAF/MediaStore and Windows drive enumeration
+  were not exercised on hardware.** Android/Windows builds remain absent.
+* **Album art and video thumbnails are generic art in the mock.** The real
+  shell relies on image/video asset URLs; audio metadata extraction is not
+  implemented.
+* **Text preview is a placeholder in the real shell** because reading file
+  contents into JS would violate the no-bytes-through-the-bridge rule.
+* **Share copies the path**; there is no native share sheet binding yet.
+* **Screenshots are Chromium/WebView-like, not the Tauri WebKit window.**
+* **Tablet layouts use grids but not a full two-pane master/detail flow.** The
+  Files two-pane layout starts at 1100 px.
+
+A checklist for real browsing, opening and sending lives in
+`docs/manual-tests.md`; its rows are deliberately unmarked until a device run.
