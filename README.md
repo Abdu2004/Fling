@@ -4,10 +4,10 @@ Fast, private, offline file sharing between Windows and Android. No accounts,
 no servers, no ads, no tracking — devices talk directly.
 
 > **Status: early.** The protocol/transfer core (Stages 1–4), the shared React
-> UI (Stage 5) and a Linux desktop shell with a debug `.deb` (Stage 6) are
-> implemented. Windows/Android packaging, native hotspot verification and real
-> two-device testing through the shell are not done. See `docs/reports/` for
-> what is verified and what is not.
+> UI (Stage 5), a Linux desktop shell (Stage 6) and an Android debug APK are
+> built. Windows packaging, native hotspot verification and real two-device
+> testing through the shell are not done. See `docs/reports/` for what is
+> verified and what is not.
 
 ## What works today
 
@@ -50,13 +50,14 @@ Received files land in `.fling-<port>/downloads/<session-id>/`.
 cd apps/ui
 npm install
 npm run dev        # http://localhost:1420
-npm test           # 17 Vitest/Testing Library tests
-npm run build      # typecheck + production bundle
+npm test           # 25 Vitest/Testing Library tests
+npm run build      # typecheck + production bundle (no demo data)
 ```
 
-In a browser the UI uses an in-memory bridge that simulates discovery, hotspot
-joining, transfers and incoming requests. Inside Tauri it automatically uses
-the real core. File bytes never cross the JS boundary either way.
+`vite dev` uses an in-memory simulator for discovery, transfers and sample
+files. Release bundles replace it with an empty stub and only run inside Tauri;
+demo devices/files are never shipped. File bytes never cross the JS boundary
+either way.
 
 ## Desktop (Tauri)
 
@@ -65,13 +66,37 @@ libjavascriptcoregtk-4.1-dev libxdo-dev librsvg2-dev patchelf`.
 
 ```bash
 cd apps/ui && npm install
-cd ../tauri
+cd ../tauri/src-tauri
 npx --yes @tauri-apps/cli@^2 dev
 npx --yes @tauri-apps/cli@^2 build --debug --bundles deb
 ```
 
 App data (identity, settings, history) lives in the platform app-data folder.
-Windows and Android bundles are not built yet.
+Windows bundles are not built yet.
+
+### Android (debug APK)
+
+Requires JDK 17+, Android SDK 35+, NDK 27 and the four Rust Android targets.
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+rustup target add aarch64-linux-android armv7-linux-androideabi \
+  i686-linux-android x86_64-linux-android
+cd apps/tauri/src-tauri
+npx --yes @tauri-apps/cli@^2 android init
+npx --yes @tauri-apps/cli@^2 android build --debug --apk --target aarch64
+```
+
+The Gradle wrapper invokes the tracked `apps/tauri` npm `tauri` script. On a
+low-memory host, lower `org.gradle.jvmargs` and set `org.gradle.daemon=false`
+and `org.gradle.workers.max=1` in `gen/android/gradle.properties`.
+
+### Built test artifacts
+
+- `artifacts/Fling_0.1.0_amd64.deb` — Linux debug installer
+- `artifacts/fling-android-arm64-debug.apk` — Android 7+ ARM64 debug APK
+
+These are local build outputs and are intentionally git-ignored.
 
 ## Repository layout
 

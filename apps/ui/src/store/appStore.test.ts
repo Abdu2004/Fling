@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { MockBridge } from "../bridge";
+import { MockBridge } from "../bridge/mock";
 import { createAppStore } from "./appStore";
 import type { AppState } from "./appStore";
 

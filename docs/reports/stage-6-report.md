@@ -213,3 +213,23 @@ an injected peer.
   host, but runner differences are untested.
 * **Fixed port and single instance.** No fallback when 53317 is occupied and no
   way to run two Fling windows on one machine for testing.
+
+## Android and no-demo build follow-up (2026-11-28)
+
+* Generated the Tauri Android project with SDK 35, build-tools 35.0.0, NDK
+  27.0.12077973, JDK 25 and all four Rust Android targets.
+* Fixed two portability blockers: `pick_folder` is desktop-only in the dialog
+  plugin (Android now returns a typed unsupported error), and the Rust library
+  needed `#[cfg_attr(mobile, tauri::mobile_entry_point)]`.
+* Built `app-universal-debug.apk`: package `app.fling.desktop`, version 0.1.0,
+  minSdk 24, targetSdk 37, native code `arm64-v8a`, v2 signature verified,
+  212 MB with debug symbols.
+* Rebuilt the Linux debug `.deb` (72.02 MiB) and booted it under Xvfb for 12 s;
+  it created `identity.json`, `settings.json` and `history.db`.
+* Release UI bundles now replace the demo bridge with a stub. `dist` contains
+  no sample device names, file names or mock transfer records.
+* Rust tests: 105 passed. UI: 25 passed. Typecheck and production build pass.
+* **Not verified:** the APK was never installed on a device or emulator, so
+  Android startup, SAF/media access, mDNS discovery and Android transfers are
+  unproven. Folder picking and sync destination selection do not work on
+  Android yet.

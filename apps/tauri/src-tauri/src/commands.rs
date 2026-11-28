@@ -234,7 +234,10 @@ pub async fn pick_files(app: AppHandle) -> Result<Vec<UiPickedFile>, String> {
     Ok(picked)
 }
 
-/// Native folder picker used by the sync screen.
+/// Native folder picker used by the sync screen. The dialog plugin only
+/// implements folder selection on desktop; Android uses SAF through the
+/// system picker, which is not wired yet.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -245,6 +248,12 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     Ok(path
         .and_then(|file_path| file_path.into_path().ok())
         .map(|path| path.display().to_string()))
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn pick_folder(_app: AppHandle) -> Result<Option<String>, String> {
+    Err("folder picking is not available on Android yet".to_string())
 }
 
 #[derive(Debug, Serialize)]

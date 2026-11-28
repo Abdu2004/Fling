@@ -23,3 +23,9 @@ playwright-report/
 
 # Tauri generated ACL schemas
 /apps/tauri/src-tauri/gen/
+
+# Android SDK installed locally for builds
+/.android-sdk/
+
+# Local installable builds
+/artifacts/

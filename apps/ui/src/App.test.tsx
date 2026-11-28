@@ -3,16 +3,14 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Replace the demo bridge with an instant one so the app boots without timers.
-vi.mock("./bridge", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./bridge")>();
-  class InstantBridge extends actual.MockBridge {
+vi.mock("./bridge", async () => {
+  const { MockBridge } = await import("./bridge/mock");
+  class InstantBridge extends MockBridge {
     constructor() {
       super({ instant: true, demo: false });
     }
   }
   return {
-    ...actual,
-    MockBridge: InstantBridge,
     createBridge: () => new InstantBridge(),
   };
 });

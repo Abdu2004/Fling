@@ -3,16 +3,20 @@ import { TauriBridge } from "./tauri";
 import type { FlingBridge } from "./types";
 
 export type { FlingBridge, FileToSend } from "./types";
-export { MockBridge } from "./mock";
 export { TauriBridge } from "./tauri";
 
 /**
- * Inside the Tauri webview the real command bridge is used. `vite dev` in a
- * plain browser (and the test suite) falls back to the simulator.
+ * Inside the Tauri webview the real command bridge is used. Development builds
+ * in a plain browser use the simulator; release web builds have no mock data.
  */
 export function createBridge(): FlingBridge {
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
     return new TauriBridge();
   }
-  return new MockBridge({ demo: true });
+  if (import.meta.env.DEV) {
+    return new MockBridge({ demo: true });
+  }
+  throw new Error(
+    "Fling must run inside the desktop or Android shell; the browser simulator is development-only.",
+  );
 }
