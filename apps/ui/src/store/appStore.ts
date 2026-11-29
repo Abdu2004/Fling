@@ -40,6 +40,7 @@ export interface AppState {
   startReceiving: () => Promise<void>;
   stopReceiving: () => Promise<void>;
   pickFiles: () => Promise<FileToSend[]>;
+  scanQr: () => Promise<Device | null>;
   pickFolder: () => Promise<string | null>;
   openPicker: (tab?: PickerTab) => void;
   closePicker: () => void;
@@ -202,6 +203,28 @@ export function createAppStore(bridge: FlingBridge) {
       } catch (error) {
         get().toast(errorMessage(error, "Could not open the file picker"), "danger");
         return [];
+      }
+    },
+
+    scanQr: async () => {
+      if (!bridge.scanQr) {
+        get().toast("QR scanning is only available on Android", "danger");
+        return null;
+      }
+      try {
+        const device = await bridge.scanQr();
+        if (device) {
+          set((state) => ({
+            devices: state.devices.some((item) => item.id === device.id)
+              ? state.devices.map((item) => (item.id === device.id ? device : item))
+              : [...state.devices, device],
+          }));
+          get().toast(`Found ${device.alias}`, "success");
+        }
+        return device;
+      } catch (error) {
+        get().toast(errorMessage(error, "Could not scan the QR code"), "danger");
+        return null;
       }
     },
 

@@ -17,6 +17,7 @@ import {
   ChevronRightIcon,
   FileIcon,
   PlusIcon,
+  QrIcon,
   SearchIcon,
   SendIcon,
   WifiIcon,
@@ -29,6 +30,7 @@ export function SendScreen() {
   const refresh = useAppStore((state) => state.refreshDevices);
   const sendTo = useAppStore((state) => state.sendTo);
   const pickFiles = useAppStore((state) => state.pickFiles);
+  const scanQr = useAppStore((state) => state.scanQr);
   const openPicker = useAppStore((state) => state.openPicker);
 
   const [query, setQuery] = useState("");
@@ -36,6 +38,9 @@ export function SendScreen() {
   const [files, setFiles] = useState<FileToSend[]>([]);
   const [sending, setSending] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const isAndroid =
+    typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -67,6 +72,16 @@ export function SendScreen() {
     addFiles(picked);
   }
 
+  async function scanCode(): Promise<void> {
+    setScanning(true);
+    const device = await scanQr();
+    setScanning(false);
+    if (device) {
+      setQuery("");
+      setTarget(device);
+    }
+  }
+
   async function submit(): Promise<void> {
     if (!target || files.length === 0) return;
     setSending(true);
@@ -84,9 +99,20 @@ export function SendScreen() {
         title="Send files"
         subtitle="Pick a device on this network, then choose what to send."
         actions={
-          <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-            Refresh
-          </Button>
+          <div className="flex gap-2">
+            {isAndroid ? (
+              <Button
+                size="sm"
+                loading={scanning}
+                onClick={() => void scanCode()}
+              >
+                <QrIcon size={15} /> Scan QR
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+              Refresh
+            </Button>
+          </div>
         }
       />
 
@@ -123,9 +149,15 @@ export function SendScreen() {
               : "Try a different name or model."
           }
           action={
-            <Button variant="secondary" onClick={() => void refresh()}>
-              Scan again
-            </Button>
+            isAndroid ? (
+              <Button loading={scanning} onClick={() => void scanCode()}>
+                <QrIcon size={16} /> Scan QR
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => void refresh()}>
+                Scan again
+              </Button>
+            )
           }
         />
       ) : (

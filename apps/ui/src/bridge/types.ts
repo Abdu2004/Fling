@@ -36,6 +36,8 @@ export interface FlingBridge {
 
   /** Native file picker; returns real paths when available. */
   pickFiles(): Promise<FileToSend[]>;
+  /** Android/iOS camera QR scan; resolves to the receiving device. */
+  scanQr?: () => Promise<Device | null>;
   /** Native folder picker for sync. */
   pickFolder(): Promise<string | null>;
 

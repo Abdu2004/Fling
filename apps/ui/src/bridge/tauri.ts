@@ -287,6 +287,12 @@ export class TauriBridge implements FlingBridge {
     return invoke<string | null>("pick_folder");
   }
 
+  async scanQr(): Promise<Device | null> {
+    const { scan, Format } = await import("@tauri-apps/plugin-barcode-scanner");
+    const result = await scan({ windowed: false, formats: [Format.QRCode] });
+    return invoke<Device>("connect_scanned", { payload: result.content });
+  }
+
   async listRoots(): Promise<FsRoot[]> {
     return invoke<FsRoot[]>("list_roots");
   }

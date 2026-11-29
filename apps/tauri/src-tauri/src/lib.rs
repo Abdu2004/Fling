@@ -14,7 +14,10 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            #[cfg(mobile)]
+            app.handle().plugin(tauri_plugin_barcode_scanner::init())?;
             let state = state::AppState::new(app.handle())?;
             app.manage(state.clone());
             events::spawn(app.handle().clone(), state);
@@ -28,6 +31,7 @@ pub fn run() {
             commands::send,
             commands::pick_files,
             commands::pick_folder,
+            commands::connect_scanned,
             commands::list_roots,
             commands::list_directory,
             commands::list_media,

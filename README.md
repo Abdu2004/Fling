@@ -22,7 +22,7 @@ The repository is private, so sign in to GitHub before downloading.
 Or download both with the GitHub CLI:
 
 ```bash
-gh release download v0.1.0-test.1 -R Abdu2004/Fling
+gh release download -R Abdu2004/Fling
 ```
 
 Install the Linux build:
@@ -38,9 +38,10 @@ Install the Android build over USB (enable Developer options and USB debugging):
 adb install -r ./fling-android-arm64-debug.apk
 ```
 
-Both are **debug builds**. The APK is debug-signed, 212 MB, and ARM64-only. It
-has not yet been launched on a physical device; Android discovery, transfers
-and media access are unverified.
+Both are **debug builds**. The APK is debug-signed, 219 MB, and ARM64-only.
+On Android, open **Send → Scan QR** and point the camera at the other device's
+Receive code. The system file picker copies the selected file into Fling's
+cache so Android's `content://` files can be sent.
 
 ## What works today
 

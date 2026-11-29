@@ -53,6 +53,8 @@ pub struct AppState {
     pub connection: Mutex<fling_core::ConnectionFlow>,
     pub receiving: Mutex<Option<ReceiveState>>,
     pub peers: Mutex<HashMap<String, PeerRecord>>,
+    /// QR join tokens learned by scanning, keyed by the peer fingerprint.
+    pub join_tokens: Mutex<HashMap<String, String>>,
     pub pending: Mutex<HashMap<String, PendingUpload>>,
     /// Incoming file id → metadata, for history on `FileReceived`.
     pub inbound_meta: Mutex<HashMap<String, InboundMeta>>,
@@ -133,6 +135,7 @@ impl AppState {
             connection: Mutex::new(fling_core::ConnectionFlow::with_default_timeout()),
             receiving: Mutex::new(None),
             peers: Mutex::new(HashMap::new()),
+            join_tokens: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             inbound_meta: Mutex::new(HashMap::new()),
             outbound: Mutex::new(HashMap::new()),

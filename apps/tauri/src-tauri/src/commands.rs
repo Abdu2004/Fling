@@ -8,13 +8,18 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use fling_core::history::{TransferDirection, TransferStatus};
+use fling_core::model::Protocol;
 use fling_core::qr::ConnectionDescriptor;
 use fling_core::sync::ConflictPolicy;
 use fling_core::transfer::{collect_folder, SendFile, SendOptions};
-use fling_core::Settings;
+use fling_core::{DeviceInfo, PeerClient, Settings, PROTOCOL_VERSION};
 use serde::Serialize;
+#[cfg(target_os = "android")]
+use tauri::Manager;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
+#[cfg(target_os = "android")]
+use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::dto::{
     UiBootstrap, UiConnection, UiDevice, UiHistoryEntry, UiSendResult, UiSyncPlan, UiTransfer,
@@ -89,6 +94,64 @@ pub async fn start_receiving(
     Ok(connection)
 }
 
+/// Turn a scanned QR payload into a direct peer. Discovery is not required:
+/// the code carries the host address, pinned fingerprint and join token.
+#[tauri::command]
+pub async fn connect_scanned(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    payload: String,
+) -> Result<UiDevice, String> {
+    let descriptor = ConnectionDescriptor::parse(&payload, fling_core::qr::now_unix())
+        .map_err(|err| err.to_string())?;
+    let addr = format!("{}:{}", descriptor.host, descriptor.port)
+        .parse()
+        .map_err(|_| "the QR code contains an invalid address".to_string())?;
+
+    let mut info = DeviceInfo {
+        alias: "Scanned device".into(),
+        version: PROTOCOL_VERSION.into(),
+        device_model: None,
+        device_type: Some("mobile".into()),
+        fingerprint: descriptor.fingerprint.clone(),
+        port: Some(descriptor.port),
+        protocol: Some(Protocol::Https),
+        download: None,
+        announce: None,
+        pin: None,
+        fling: None,
+    };
+    let client = PeerClient::from_device(&info, addr)
+        .map_err(|err| err.to_string())?
+        .with_pinned_fingerprint(descriptor.fingerprint.clone())
+        .with_join_token(descriptor.token.clone());
+    match client.register(&state.node.device_info()).await {
+        Ok(Some(remote)) if remote.fingerprint == descriptor.fingerprint => info = remote,
+        Ok(_) => {}
+        Err(err) => {
+            return Err(format!(
+                "Could not reach the device at {}: {err}. Keep the receiving screen open and put both devices on the same Wi-Fi.",
+                descriptor.host
+            ));
+        }
+    }
+
+    state
+        .join_tokens
+        .lock()
+        .unwrap()
+        .insert(descriptor.fingerprint.clone(), descriptor.token);
+    let device = UiDevice::from_info(&info, Some(addr));
+    state
+        .peers
+        .lock()
+        .unwrap()
+        .insert(device.id.clone(), crate::state::PeerRecord { info, addr });
+    let devices = state.device_list();
+    let _ = app.emit("fling://devices", devices);
+    Ok(device)
+}
+
 #[tauri::command]
 pub async fn stop_receiving(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.connection.lock().unwrap().reset();
@@ -143,6 +206,7 @@ pub fn send_paths_with_token(
         return Err("the selection contains no files".into());
     }
 
+    let join_token = join_token.or_else(|| state.join_tokens.lock().unwrap().get(peer_id).cloned());
     let session_id = state
         .orchestrator
         .send_with_join_token(
@@ -199,6 +263,70 @@ pub struct UiPickedFile {
     pub path: String,
 }
 
+/// Android's system picker returns `content://` URIs, which cannot be opened
+/// with `std::fs`. Copy the selected stream into the app cache and hand the
+/// native transfer core a real path.
+#[cfg(target_os = "android")]
+fn materialize_picked_file(app: &AppHandle, file_path: FilePath) -> Result<PathBuf, String> {
+    let url = match file_path {
+        FilePath::Path(path) => return Ok(path),
+        FilePath::Url(url) => url,
+    };
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|err| err.to_string())?
+        .join("picked");
+    std::fs::create_dir_all(&cache_dir).map_err(|err| err.to_string())?;
+
+    let raw_name = url
+        .path_segments()
+        .and_then(|mut parts| parts.next_back())
+        .unwrap_or("picked-file")
+        .replace("%3A", ":")
+        .replace("%2F", "/")
+        .replace("%2f", "/");
+    let name = raw_name
+        .rsplit(['/', ':'])
+        .next()
+        .filter(|name| !name.is_empty() && *name != "document")
+        .unwrap_or("picked-file");
+
+    let mut source = {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        app.fs()
+            .open(tauri_plugin_fs::FilePath::Url(url), options)
+            .map_err(|err| format!("Could not open the selected file: {err}"))?
+    };
+    let mut destination = cache_dir.join(name);
+    let mut counter = 1;
+    while destination.exists() {
+        let path = Path::new(name);
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("picked");
+        let extension = path.extension().and_then(|s| s.to_str());
+        let candidate = match extension {
+            Some(ext) => format!("{stem}-{counter}.{ext}"),
+            None => format!("{stem}-{counter}"),
+        };
+        destination = cache_dir.join(candidate);
+        counter += 1;
+    }
+    let mut output = std::fs::File::create(&destination).map_err(|err| err.to_string())?;
+    std::io::copy(&mut source, &mut output).map_err(|err| err.to_string())?;
+    Ok(destination)
+}
+
+#[cfg(not(target_os = "android"))]
+fn materialize_picked_file(_app: &AppHandle, file_path: FilePath) -> Result<PathBuf, String> {
+    file_path
+        .into_path()
+        .map_err(|_| "the picker returned an unsupported path".to_string())
+}
+
 /// Native file picker. Returns paths *and* metadata so the UI never has to
 /// guess a size or ask the filesystem itself.
 #[tauri::command]
@@ -212,11 +340,17 @@ pub async fn pick_files(app: AppHandle) -> Result<Vec<UiPickedFile>, String> {
         .map_err(|_| "file picker closed".to_string())?
         .unwrap_or_default();
     let mut picked = Vec::new();
+    let mut last_error = None;
     for file_path in paths {
-        let Ok(path) = file_path.into_path() else {
-            continue;
+        let path = match materialize_picked_file(&app, file_path) {
+            Ok(path) => path,
+            Err(err) => {
+                last_error = Some(err);
+                continue;
+            }
         };
         let Ok(meta) = std::fs::metadata(&path) else {
+            last_error = Some(format!("Could not read {}", path.display()));
             continue;
         };
         if !meta.is_file() {
@@ -230,6 +364,11 @@ pub async fn pick_files(app: AppHandle) -> Result<Vec<UiPickedFile>, String> {
             size: meta.len(),
             path: path.display().to_string(),
         });
+    }
+    if picked.is_empty() {
+        if let Some(err) = last_error {
+            return Err(err);
+        }
     }
     Ok(picked)
 }
