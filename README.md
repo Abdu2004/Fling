@@ -4,7 +4,7 @@ Fast, private, offline file sharing between Windows and Android. No accounts,
 no servers, no ads, no tracking — devices talk directly.
 
 > **Status: early.** The protocol/transfer core (Stages 1–4), the shared React
-> UI (Stage 5), a Linux desktop shell (Stage 6) and an Android debug APK are
+> UI (Stage 5), a Linux desktop shell (Stage 6) and an Android test APK are
 > built. Windows packaging, native hotspot verification and real two-device
 > testing through the shell are not done. See `docs/reports/` for what is
 > verified and what is not.
@@ -17,7 +17,7 @@ The repository is private, so sign in to GitHub before downloading.
 | Platform | Download | Requirements |
 |---|---|---|
 | Linux desktop | [Fling_0.1.0_amd64.deb](https://github.com/Abdu2004/Fling/releases/latest/download/Fling_0.1.0_amd64.deb) | amd64 Linux, WebKitGTK 4.1 |
-| Android | [fling-android-arm64-debug.apk](https://github.com/Abdu2004/Fling/releases/latest/download/fling-android-arm64-debug.apk) | Android 7+, ARM64 phone |
+| Android | [fling-android-arm64-test.apk](https://github.com/Abdu2004/Fling/releases/latest/download/fling-android-arm64-test.apk) | Android 7+, ARM64 phone |
 
 Or download both with the GitHub CLI:
 
@@ -35,10 +35,11 @@ fling
 Install the Android build over USB (enable Developer options and USB debugging):
 
 ```bash
-adb install -r ./fling-android-arm64-debug.apk
+adb install -r ./fling-android-arm64-test.apk
 ```
 
-Both are **debug builds**. The APK is debug-signed, 251 MB, and ARM64-only.
+The Linux build is a debug build. The APK is a release-mode build signed with
+the debug key (so it installs over earlier test builds), 19 MB, ARM64-only.
 On Android, open **Send → Scan QR** and point the camera at the other device's
 Receive code. Fling asks for camera access the first time — if the prompt never
 appeared, allow Camera under **Settings → Apps → Fling → Permissions**. The
@@ -115,7 +116,7 @@ npx --yes @tauri-apps/cli@^2 build --debug --bundles deb
 App data (identity, settings, history) lives in the platform app-data folder.
 Windows bundles are not built yet.
 
-### Android (debug APK)
+### Android (APK)
 
 Requires JDK 17+, Android SDK 35+, NDK 27 and the four Rust Android targets.
 
@@ -125,22 +126,47 @@ rustup target add aarch64-linux-android armv7-linux-androideabi \
   i686-linux-android x86_64-linux-android
 cd apps/tauri/src-tauri
 npx --yes @tauri-apps/cli@^2 android init
-npx --yes @tauri-apps/cli@^2 android build --debug --apk --target aarch64
+npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64
 ```
 
-QR scanning needs the barcode model bundled: the scanner plugin pulls the
-Play-Services variant, which silently decodes nothing on phones without Google
-Play services. After `android init`, add this to the `dependencies` block in
-`gen/android/app/build.gradle.kts` (and the `configurations.all` block above
-it):
+QR scanning needs the barcode model bundled, otherwise it only works where
+Google Play services can download the model. After `android init`, add this to
+the `dependencies` block in `gen/android/app/build.gradle.kts`:
 
 ```kotlin
-configurations.all {
-    exclude(group = "com.google.android.gms", module = "play-services-mlkit-barcode-scanning")
-}
-// in dependencies { ... }
 implementation("com.google.mlkit:barcode-scanning:17.3.0")
 ```
+
+The model comes from that artifact; the `BarcodeScanner` API classes come from
+its `play-services-mlkit-barcode-scanning` dependency. Do not exclude either
+one — removing the Play-Services artifact compiles but crashes with
+`NoClassDefFoundError` when scanning starts.
+
+`assembleDebug` is **not** a shippable APK: Tauri's debug builds run in dev
+mode and load `http://localhost:1420` instead of bundled assets, so the app
+shows a load error on a phone. Use a release build. The test APK is signed with
+the debug key so it installs over earlier test builds; add this to the
+`release` build type in `gen/android/app/build.gradle.kts`:
+
+```kotlin
+getByName("release") {
+    signingConfig = signingConfigs.getByName("debug")
+}
+```
+
+Build the release native library first, then package it:
+
+```bash
+cargo build --release --target aarch64-linux-android -p fling-desktop --lib
+cp target/aarch64-linux-android/release/libfling_desktop_lib.so \
+  gen/android/app/src/main/jniLibs/arm64-v8a/
+cd gen/android
+FLING_SKIP_RUST_BUILD=1 ./gradlew clean assembleRelease
+# app/build/outputs/apk/arm64/release/app-arm64-release.apk
+```
+
+The release profile strips symbols and is ~19 MB for ARM64 instead of 251 MB
+for a universal debug build.
 
 The Gradle wrapper invokes the tracked `apps/tauri` npm `tauri` script. On a
 low-memory host, lower `org.gradle.jvmargs` and set `org.gradle.daemon=false`
@@ -151,7 +177,7 @@ and `org.gradle.workers.max=1` in `gen/android/gradle.properties`.
 Builds are also written to `artifacts/` (git-ignored):
 
 - `Fling_0.1.0_amd64.deb` — Linux debug installer
-- `fling-android-arm64-debug.apk` — Android 7+ ARM64 debug APK
+- `fling-android-arm64-test.apk` — Android 7+ ARM64 test APK (release mode)
 
 The same files are attached to the GitHub release above for download.
 
