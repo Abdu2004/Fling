@@ -288,9 +288,33 @@ export class TauriBridge implements FlingBridge {
   }
 
   async scanQr(): Promise<Device | null> {
-    const { scan, Format } = await import("@tauri-apps/plugin-barcode-scanner");
-    const result = await scan({ windowed: false, formats: [Format.QRCode] });
-    return invoke<Device>("connect_scanned", { payload: result.content });
+    const { checkPermissions, requestPermissions, scan } = await import(
+      "@tauri-apps/plugin-barcode-scanner"
+    );
+    // The native scanner throws instead of prompting, so ask first. Android
+    // only shows the system dialog once; after a permanent denial the user has
+    // to allow Camera in app settings.
+    let permission = await checkPermissions();
+    if (permission !== "granted") {
+      permission = await requestPermissions();
+    }
+    if (permission !== "granted") {
+      throw new Error(
+        "Camera permission is off. Open Settings → Apps → Fling → Permissions and allow Camera, then tap Scan QR again.",
+      );
+    }
+    let content: string;
+    try {
+      // No format filter: the plugin mis-maps a QR-only list and ML Kit then
+      // scans nothing at all. All formats includes QR_CODE.
+      const result = await scan({ windowed: false });
+      content = result.content;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error ?? "");
+      if (/cancel/i.test(message)) return null;
+      throw error;
+    }
+    return invoke<Device>("connect_scanned", { payload: content });
   }
 
   async listRoots(): Promise<FsRoot[]> {

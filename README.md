@@ -38,10 +38,17 @@ Install the Android build over USB (enable Developer options and USB debugging):
 adb install -r ./fling-android-arm64-debug.apk
 ```
 
-Both are **debug builds**. The APK is debug-signed, 219 MB, and ARM64-only.
+Both are **debug builds**. The APK is debug-signed, 251 MB, and ARM64-only.
 On Android, open **Send → Scan QR** and point the camera at the other device's
-Receive code. The system file picker copies the selected file into Fling's
-cache so Android's `content://` files can be sent.
+Receive code. Fling asks for camera access the first time — if the prompt never
+appeared, allow Camera under **Settings → Apps → Fling → Permissions**. The
+system file picker copies the selected file into Fling's cache so Android's
+`content://` files can be sent.
+
+Nearby devices are found on the local network without an internet connection.
+Both devices must be on the same Wi-Fi or on one device's hotspot; Fling
+announces itself over multicast *and* broadcast so discovery also works on
+phones that filter multicast traffic.
 
 ## What works today
 
@@ -119,6 +126,20 @@ rustup target add aarch64-linux-android armv7-linux-androideabi \
 cd apps/tauri/src-tauri
 npx --yes @tauri-apps/cli@^2 android init
 npx --yes @tauri-apps/cli@^2 android build --debug --apk --target aarch64
+```
+
+QR scanning needs the barcode model bundled: the scanner plugin pulls the
+Play-Services variant, which silently decodes nothing on phones without Google
+Play services. After `android init`, add this to the `dependencies` block in
+`gen/android/app/build.gradle.kts` (and the `configurations.all` block above
+it):
+
+```kotlin
+configurations.all {
+    exclude(group = "com.google.android.gms", module = "play-services-mlkit-barcode-scanning")
+}
+// in dependencies { ... }
+implementation("com.google.mlkit:barcode-scanning:17.3.0")
 ```
 
 The Gradle wrapper invokes the tracked `apps/tauri` npm `tauri` script. On a

@@ -13,6 +13,7 @@ hex = "0.4"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "server-auto", "tokio"] }
+if-addrs = "0.13"
 rand = "0.8"
 rcgen = "0.13"
 rusqlite = { version = "0.32", features = ["bundled"] }

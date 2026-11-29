@@ -175,7 +175,15 @@ impl AppState {
         PathBuf::from(input)
     }
 
+    /// Address to embed in the connection QR code and advertise.
+    ///
+    /// A UDP "connect" only reports the default route, which on a phone can be
+    /// cellular (especially on a hotspot without internet) even though the
+    /// peer is on Wi-Fi. Prefer an interface that looks like Wi-Fi/Ethernet.
     pub fn local_ip() -> String {
+        if let Some(ip) = fling_core::discovery::local_ipv4() {
+            return ip.to_string();
+        }
         std::net::UdpSocket::bind("0.0.0.0:0")
             .and_then(|socket| {
                 // Connecting a UDP socket does not send packets; it only picks
