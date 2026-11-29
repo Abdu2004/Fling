@@ -9,6 +9,39 @@ no servers, no ads, no tracking — devices talk directly.
 > testing through the shell are not done. See `docs/reports/` for what is
 > verified and what is not.
 
+## Download and install
+
+Test builds are published on the [latest GitHub release](https://github.com/Abdu2004/Fling/releases/latest).
+The repository is private, so sign in to GitHub before downloading.
+
+| Platform | Download | Requirements |
+|---|---|---|
+| Linux desktop | [Fling_0.1.0_amd64.deb](https://github.com/Abdu2004/Fling/releases/latest/download/Fling_0.1.0_amd64.deb) | amd64 Linux, WebKitGTK 4.1 |
+| Android | [fling-android-arm64-debug.apk](https://github.com/Abdu2004/Fling/releases/latest/download/fling-android-arm64-debug.apk) | Android 7+, ARM64 phone |
+
+Or download both with the GitHub CLI:
+
+```bash
+gh release download v0.1.0-test.1 -R Abdu2004/Fling
+```
+
+Install the Linux build:
+
+```bash
+sudo apt install ./Fling_0.1.0_amd64.deb
+fling
+```
+
+Install the Android build over USB (enable Developer options and USB debugging):
+
+```bash
+adb install -r ./fling-android-arm64-debug.apk
+```
+
+Both are **debug builds**. The APK is debug-signed, 212 MB, and ARM64-only. It
+has not yet been launched on a physical device; Android discovery, transfers
+and media access are unverified.
+
 ## What works today
 
 - LocalSend **protocol v2.2** core in Rust:
@@ -91,12 +124,14 @@ The Gradle wrapper invokes the tracked `apps/tauri` npm `tauri` script. On a
 low-memory host, lower `org.gradle.jvmargs` and set `org.gradle.daemon=false`
 and `org.gradle.workers.max=1` in `gen/android/gradle.properties`.
 
-### Built test artifacts
+### Local build outputs
 
-- `artifacts/Fling_0.1.0_amd64.deb` — Linux debug installer
-- `artifacts/fling-android-arm64-debug.apk` — Android 7+ ARM64 debug APK
+Builds are also written to `artifacts/` (git-ignored):
 
-These are local build outputs and are intentionally git-ignored.
+- `Fling_0.1.0_amd64.deb` — Linux debug installer
+- `fling-android-arm64-debug.apk` — Android 7+ ARM64 debug APK
+
+The same files are attached to the GitHub release above for download.
 
 ## Repository layout
 
