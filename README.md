@@ -142,11 +142,21 @@ its `play-services-mlkit-barcode-scanning` dependency. Do not exclude either
 one — removing the Play-Services artifact compiles but crashes with
 `NoClassDefFoundError` when scanning starts.
 
-`assembleDebug` is **not** a shippable APK: Tauri's debug builds run in dev
-mode and load `http://localhost:1420` instead of bundled assets, so the app
-shows a load error on a phone. Use a release build. The test APK is signed with
-the debug key so it installs over earlier test builds; add this to the
-`release` build type in `gen/android/app/build.gradle.kts`:
+Tauri decides dev vs. production **only** from the `custom-protocol` Cargo
+feature, not from the Cargo profile (`tauri/build.rs`: `let dev = !custom_protocol;`).
+Without it even a `--release` binary reports `cargo:dev=true`, embeds no
+frontend assets, and loads `http://localhost:1420` — the white screen with
+`Failed to request http://localhost:1420`. So `apps/tauri/src-tauri/Cargo.toml`
+needs the forwarding feature and every production build must enable it:
+
+```toml
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+```
+
+The test APK is signed with the debug key so it installs over earlier test
+builds; add this to the `release` build type in
+`gen/android/app/build.gradle.kts`:
 
 ```kotlin
 getByName("release") {
@@ -157,7 +167,8 @@ getByName("release") {
 Build the release native library first, then package it:
 
 ```bash
-cargo build --release --target aarch64-linux-android -p fling-desktop --lib
+cargo build --release --target aarch64-linux-android -p fling-desktop --lib \
+  --features custom-protocol
 cp target/aarch64-linux-android/release/libfling_desktop_lib.so \
   gen/android/app/src/main/jniLibs/arm64-v8a/
 cd gen/android
@@ -165,8 +176,11 @@ FLING_SKIP_RUST_BUILD=1 ./gradlew clean assembleRelease
 # app/build/outputs/apk/arm64/release/app-arm64-release.apk
 ```
 
-The release profile strips symbols and is ~19 MB for ARM64 instead of 251 MB
-for a universal debug build.
+The release profile strips symbols and the ARM64 APK is ~19 MB instead of
+251 MB for a universal debug build. Confirm the result is not a dev build by
+checking `strings app/build/intermediates/.../libfling_desktop_lib.so | grep "index-"`
+for the bundled JS asset, or by inspecting `cargo:dev=false` in
+`target/aarch64-linux-android/release/build/tauri/*/run/stdout`.
 
 The Gradle wrapper invokes the tracked `apps/tauri` npm `tauri` script. On a
 low-memory host, lower `org.gradle.jvmargs` and set `org.gradle.daemon=false`

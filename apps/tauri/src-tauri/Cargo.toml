@@ -9,6 +9,11 @@ license.workspace = true
 name = "fling_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Tauri decides dev-vs-production solely from this feature: without it the binary
+# embeds no UI assets and the webview loads build.devUrl (http://localhost:1420).
+custom-protocol = ["tauri/custom-protocol"]
+
 [[bin]]
 name = "fling"
 path = "src/main.rs"
