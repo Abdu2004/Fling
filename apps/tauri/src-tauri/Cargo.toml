@@ -34,6 +34,13 @@ tracing = "0.1"
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-barcode-scanner = "2"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Panics in a release .so abort the process with nothing in logcat unless we
+# install a hook that writes to the Android log. Everything Fling logs this way
+# is visible with: adb logcat -s Fling:V
+android_logger = "0.15"
+log = "0.4"
+
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

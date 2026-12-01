@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import type { FlingBridge, FileToSend } from "../bridge";
+import type {
+  DiscoveryDiagnostic,
+  FlingBridge,
+  FileToSend,
+  ScanOutcome,
+} from "../bridge";
 import { createBridge } from "../bridge";
 import type { FsEntry, PickerTab } from "../files/types";
 import { toggleSelection as toggleEntryIn } from "../files/browser";
@@ -40,7 +45,11 @@ export interface AppState {
   startReceiving: () => Promise<void>;
   stopReceiving: () => Promise<void>;
   pickFiles: () => Promise<FileToSend[]>;
-  scanQr: () => Promise<Device | null>;
+  scanQr: () => Promise<ScanOutcome>;
+  cancelQr: () => Promise<void>;
+  connectQr: (content: string) => Promise<Device | null>;
+  diagnostics: DiscoveryDiagnostic | null;
+  loadDiagnostics: () => Promise<void>;
   pickFolder: () => Promise<string | null>;
   openPicker: (tab?: PickerTab) => void;
   closePicker: () => void;
@@ -208,24 +217,52 @@ export function createAppStore(bridge: FlingBridge) {
 
     scanQr: async () => {
       if (!bridge.scanQr) {
-        get().toast("QR scanning is only available on Android", "danger");
-        return null;
+        return { kind: "unavailable" };
       }
       try {
-        const device = await bridge.scanQr();
-        if (device) {
-          set((state) => ({
-            devices: state.devices.some((item) => item.id === device.id)
-              ? state.devices.map((item) => (item.id === device.id ? device : item))
-              : [...state.devices, device],
-          }));
-          get().toast(`Found ${device.alias}`, "success");
-        }
-        return device;
+        return await bridge.scanQr();
       } catch (error) {
-        get().toast(errorMessage(error, "Could not scan the QR code"), "danger");
+        return {
+          kind: "error",
+          message: errorMessage(error, "Could not open the camera"),
+        };
+      }
+    },
+
+    cancelQr: async () => {
+      await bridge.cancelQr?.();
+    },
+
+    diagnostics: null,
+    loadDiagnostics: async () => {
+      if (!bridge.discoveryDiagnostics) return;
+      try {
+        set({ diagnostics: await bridge.discoveryDiagnostics() });
+      } catch (error) {
+        set({
+          diagnostics: {
+            available: false,
+            error: errorMessage(error, "Could not read discovery diagnostics"),
+          },
+        });
+      }
+    },
+
+    connectQr: async (content: string) => {
+      if (!bridge.connectQr) {
+        get().toast("QR connecting is only available on Android", "danger");
         return null;
       }
+      // Connection failures are thrown so the scanner can render its retry
+      // state; a toast alone leaves the user staring at a dead camera frame.
+      const device = await bridge.connectQr(content);
+      set((state) => ({
+        devices: state.devices.some((item) => item.id === device.id)
+          ? state.devices.map((item) => (item.id === device.id ? device : item))
+          : [...state.devices, device],
+      }));
+      get().toast(`Connected to ${device.alias}`, "success");
+      return device;
     },
 
     pickFolder: async () => {

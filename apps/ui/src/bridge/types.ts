@@ -18,6 +18,34 @@ export interface FileToSend {
 }
 
 /**
+ * Result of opening the camera to scan a QR code.
+ *
+ * `decoded` deliberately does not connect: the UI validates the payload first,
+ * then asks for a connection so it can show "Connecting…" while the TLS
+ * handshake runs.
+ */
+/** Shape of the `discovery_diagnostics` command, shown on Settings → Debug. */
+export interface DiscoveryDiagnostic {
+  available: boolean;
+  error?: string;
+  bound?: string | null;
+  port?: number;
+  joinedMulticast?: boolean;
+  interfaces?: string[];
+  broadcastTargets?: string[];
+  packetsReceived?: number;
+  packetsSent?: number;
+  lastError?: string | null;
+}
+
+export type ScanOutcome =
+  | { kind: "decoded"; content: string }
+  | { kind: "cancelled" }
+  | { kind: "denied" }
+  | { kind: "unavailable" }
+  | { kind: "error"; message: string };
+
+/**
  * Everything the UI is allowed to ask the native core to do.
  *
  * Implemented by `MockBridge` for development/tests. Stage 6 adds a
@@ -36,8 +64,14 @@ export interface FlingBridge {
 
   /** Native file picker; returns real paths when available. */
   pickFiles(): Promise<FileToSend[]>;
-  /** Android/iOS camera QR scan; resolves to the receiving device. */
-  scanQr?: () => Promise<Device | null>;
+  /** Open the camera and scan a QR code. Never connects on its own. */
+  scanQr?: () => Promise<ScanOutcome>;
+  /** Stop the camera without decoding anything. */
+  cancelQr?: () => Promise<void>;
+  /** Connect to the device described by a scanned Fling QR payload. */
+  connectQr?: (content: string) => Promise<Device>;
+  /** Discovery state for the Settings → Debug panel. */
+  discoveryDiagnostics?: () => Promise<DiscoveryDiagnostic>;
   /** Native folder picker for sync. */
   pickFolder(): Promise<string | null>;
 

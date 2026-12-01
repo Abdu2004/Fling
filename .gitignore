@@ -21,8 +21,12 @@ playwright-report/
 .idea/
 .vscode/
 
-# Tauri generated ACL schemas
-/apps/tauri/src-tauri/gen/
+# Tauri generated ACL schemas (regenerated on every build).
+# NOTE: gen/android IS tracked on purpose: the ML Kit dependency, release signing
+# config and manifest permissions live there, and losing them from a clean
+# checkout produced release APKs that crashed with NoClassDefFoundError as soon
+# as the QR scanner opened. See scripts/patch-android.sh.
+/apps/tauri/src-tauri/gen/schemas/
 
 # Android SDK installed locally for builds
 /.android-sdk/

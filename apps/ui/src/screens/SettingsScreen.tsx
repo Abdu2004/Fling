@@ -21,6 +21,8 @@ export function SettingsScreen() {
   const saveSettings = useAppStore((state) => state.saveSettings);
   const simulateIncoming = useAppStore((state) => state.simulateIncoming);
   const navigate = useAppStore((state) => state.navigate);
+  const diagnostics = useAppStore((state) => state.diagnostics);
+  const loadDiagnostics = useAppStore((state) => state.loadDiagnostics);
   const [draft, setDraft] = useState<Settings | null>(settings);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -225,6 +227,56 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
+        <Section title="Debug">
+          <div className="flex items-center justify-between gap-3 py-2">
+            <p className="text-xs leading-relaxed text-muted">
+              Device discovery state: sockets, interfaces, packets received.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void loadDiagnostics()}
+            >
+              Check
+            </Button>
+          </div>
+          {diagnostics ? (
+            <dl className="space-y-1 py-2 text-[11px] leading-relaxed text-muted">
+              <DebugRow label="Available" value={diagnostics.available ? "yes" : "no"} />
+              {diagnostics.error ? (
+                <DebugRow label="Error" value={diagnostics.error} />
+              ) : null}
+              <DebugRow label="Bound" value={diagnostics.bound ?? "—"} />
+              <DebugRow
+                label="Multicast"
+                value={
+                  diagnostics.joinedMulticast === undefined
+                    ? "—"
+                    : diagnostics.joinedMulticast
+                      ? "joined 224.0.0.167"
+                      : "not joined (broadcast only)"
+                }
+              />
+              <DebugRow
+                label="Interfaces"
+                value={diagnostics.interfaces?.join(", ") || "—"}
+              />
+              <DebugRow
+                label="Broadcast"
+                value={diagnostics.broadcastTargets?.join(", ") || "—"}
+              />
+              <DebugRow
+                label="Packets"
+                value={`${diagnostics.packetsReceived ?? 0} received · ${diagnostics.packetsSent ?? 0} sent`}
+              />
+              {diagnostics.lastError ? (
+                <DebugRow label="Last error" value={diagnostics.lastError} />
+              ) : null}
+            </dl>
+          ) : null}
+        </Section>
+
         <Section title="About">
           <div className="flex items-center justify-between py-2 text-sm">
             <span className="text-muted">Version</span>
@@ -248,6 +300,15 @@ export function SettingsScreen() {
           {dirty || touched ? "Save settings" : "Saved"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+function DebugRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex gap-2">
+      <dt className="w-24 shrink-0 text-muted/70">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words">{value}</dd>
     </div>
   );
 }

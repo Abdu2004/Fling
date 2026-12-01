@@ -2,7 +2,8 @@
 //! helper (spec §3.2).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use socket2::{Domain, Protocol as SockProtocol, Socket, Type};
 use tokio::net::UdpSocket;
@@ -17,6 +18,30 @@ pub struct Discovery {
     /// Port the multicast group is addressed on; must match the bind port for
     /// announcements to be received by peers on the same port.
     group_port: u16,
+    stats: Stats,
+}
+
+#[derive(Debug, Default)]
+struct Stats {
+    joined_multicast: AtomicBool,
+    received: AtomicU64,
+    sent: AtomicU64,
+    last_error: Mutex<Option<String>>,
+}
+
+/// Snapshot of what discovery is doing. Surfaced to the UI's debug screen so a
+/// phone that finds nothing can be diagnosed without a debugger.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryDiagnostic {
+    pub bound: Option<String>,
+    pub port: u16,
+    pub joined_multicast: bool,
+    pub interfaces: Vec<String>,
+    pub broadcast_targets: Vec<String>,
+    pub packets_received: u64,
+    pub packets_sent: u64,
+    pub last_error: Option<String>,
 }
 
 impl Discovery {
@@ -63,7 +88,43 @@ impl Discovery {
         Ok(Self {
             socket: Arc::new(socket),
             group_port: port,
+            stats: Stats {
+                joined_multicast: AtomicBool::new(joined),
+                ..Stats::default()
+            },
         })
+    }
+
+    /// Current discovery state, for the Settings → Debug panel.
+    pub fn diagnostic(&self) -> DiscoveryDiagnostic {
+        let bound = self.socket.local_addr().ok().map(|addr| addr.to_string());
+        let interfaces = lan_interfaces()
+            .into_iter()
+            .map(|(ip, mask)| format!("{ip}/{mask}"))
+            .collect();
+        let broadcast_targets = self
+            .broadcast_dests()
+            .into_iter()
+            .map(|addr| addr.to_string())
+            .collect();
+        DiscoveryDiagnostic {
+            bound,
+            port: self.group_port,
+            joined_multicast: self.stats.joined_multicast.load(Ordering::Relaxed),
+            interfaces,
+            broadcast_targets,
+            packets_received: self.stats.received.load(Ordering::Relaxed),
+            packets_sent: self.stats.sent.load(Ordering::Relaxed),
+            last_error: self.stats.last_error.lock().unwrap().clone(),
+        }
+    }
+
+    fn record_sent(&self) {
+        self.stats.sent.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn record_error(&self, err: &FlingError) {
+        *self.stats.last_error.lock().unwrap() = Some(err.to_string());
     }
 
     pub fn local_port(&self) -> Result<u16> {
@@ -88,7 +149,10 @@ impl Discovery {
         for dest in self.broadcast_dests() {
             let payload = serde_json::to_vec(&msg)?;
             match self.socket.send_to(&payload, dest).await {
-                Ok(_) => sent = true,
+                Ok(_) => {
+                    sent = true;
+                    self.record_sent();
+                }
                 Err(err) => {
                     tracing::debug!(%dest, "broadcast announcement failed: {err}");
                     last_err = Some(FlingError::Network(err.to_string()));
@@ -97,16 +161,19 @@ impl Discovery {
         }
         match (sent, last_err) {
             (true, _) => Ok(()),
-            (false, Some(err)) => Err(err),
+            (false, Some(err)) => {
+                self.record_error(&err);
+                Err(err)
+            }
             (false, None) => Ok(()),
         }
     }
 
-    /// Addresses a Datagram can be broadcast to: the limited broadcast address
-    /// plus the /24 directed broadcast of this host's IPv4 address (hotspots
-    /// and home routers use /24 in practice).
+    /// Addresses a datagram can be broadcast to: the limited broadcast address
+    /// plus the directed broadcast of every up, non-loopback IPv4 interface,
+    /// computed from the interface's own netmask.
     fn broadcast_dests(&self) -> Vec<SocketAddr> {
-        broadcast_dests_for(local_ipv4(), self.group_port)
+        broadcast_dests(self.group_port)
     }
 
     /// Send a direct unicast reply (`announce: false`) to one peer address.
@@ -114,11 +181,17 @@ impl Discovery {
         let mut msg = info.clone();
         msg.announce = Some(false);
         let payload = serde_json::to_vec(&msg)?;
-        self.socket
-            .send_to(&payload, to)
-            .await
-            .map_err(|e| FlingError::Network(e.to_string()))?;
-        Ok(())
+        match self.socket.send_to(&payload, to).await {
+            Ok(_) => {
+                self.record_sent();
+                Ok(())
+            }
+            Err(e) => {
+                let err = FlingError::Network(e.to_string());
+                self.record_error(&err);
+                Err(err)
+            }
+        }
     }
 
     async fn send_multicast(&self, info: &DeviceInfo) -> Result<()> {
@@ -127,11 +200,17 @@ impl Discovery {
             .parse()
             .map_err(|_| FlingError::Network("bad multicast address".into()))?;
         let dest = SocketAddr::V4(SocketAddrV4::new(group, self.group_port));
-        self.socket
-            .send_to(&payload, dest)
-            .await
-            .map_err(|e| FlingError::Network(e.to_string()))?;
-        Ok(())
+        match self.socket.send_to(&payload, dest).await {
+            Ok(_) => {
+                self.record_sent();
+                Ok(())
+            }
+            Err(e) => {
+                let err = FlingError::Network(e.to_string());
+                self.record_error(&err);
+                Err(err)
+            }
+        }
     }
 
     /// Wait for the next announcement or reply. Invalid payloads are skipped
@@ -139,26 +218,71 @@ impl Discovery {
     pub async fn recv(&self) -> Result<(DeviceInfo, SocketAddr)> {
         let mut buf = vec![0u8; 65_535];
         loop {
-            let (len, from) = self
-                .socket
-                .recv_from(&mut buf)
-                .await
-                .map_err(|e| FlingError::Network(e.to_string()))?;
+            let (len, from) = match self.socket.recv_from(&mut buf).await {
+                Ok(pair) => pair,
+                Err(e) => {
+                    let err = FlingError::Network(e.to_string());
+                    self.record_error(&err);
+                    return Err(err);
+                }
+            };
             match serde_json::from_slice::<DeviceInfo>(&buf[..len]) {
-                Ok(info) => return Ok((info, from)),
+                Ok(info) => {
+                    self.stats.received.fetch_add(1, Ordering::Relaxed);
+                    return Ok((info, from));
+                }
                 Err(e) => tracing::debug!(%from, "ignoring malformed discovery packet: {e}"),
             }
         }
     }
 }
 
-fn broadcast_dests_for(local: Option<Ipv4Addr>, port: u16) -> Vec<SocketAddr> {
+/// Directed broadcast address for `ip`/`netmask`, e.g. `192.168.1.42` +
+/// `255.255.255.0` → `192.168.1.255`.
+///
+/// Some routers, and Android's hotspot stack, silently drop packets sent to
+/// the limited broadcast address `255.255.255.255` while delivering the
+/// subnet-directed address, so both are used.
+pub fn directed_broadcast(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Ipv4Addr> {
+    let mask = u32::from(netmask);
+    if mask == 0 {
+        return None;
+    }
+    let directed = Ipv4Addr::from(u32::from(ip) | !mask);
+    if directed == ip || directed == Ipv4Addr::BROADCAST || directed.is_unspecified() {
+        None
+    } else {
+        Some(directed)
+    }
+}
+
+/// Up, non-loopback IPv4 interfaces as `(address, netmask)`.
+pub fn lan_interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    let Ok(interfaces) = if_addrs::get_if_addrs() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for iface in interfaces {
+        let if_addrs::IfAddr::V4(addr) = iface.addr else {
+            continue;
+        };
+        if addr.ip.is_loopback() || addr.ip.is_unspecified() || addr.ip.is_link_local() {
+            continue;
+        }
+        out.push((addr.ip, addr.netmask));
+    }
+    out
+}
+
+/// Limited broadcast plus every interface's directed broadcast.
+pub fn broadcast_dests(port: u16) -> Vec<SocketAddr> {
     let mut dests = vec![SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, port))];
-    if let Some(local) = local {
-        let octets = local.octets();
-        let directed = Ipv4Addr::new(octets[0], octets[1], octets[2], 255);
-        if directed != local {
-            dests.push(SocketAddr::V4(SocketAddrV4::new(directed, port)));
+    for (ip, netmask) in lan_interfaces() {
+        if let Some(directed) = directed_broadcast(ip, netmask) {
+            let dest = SocketAddr::V4(SocketAddrV4::new(directed, port));
+            if !dests.contains(&dest) {
+                dests.push(dest);
+            }
         }
     }
     dests
@@ -253,13 +377,38 @@ mod tests {
     }
 
     #[test]
-    fn broadcast_dests_cover_the_local_subnet() {
-        let dests = broadcast_dests_for(Some(Ipv4Addr::new(192, 168, 43, 7)), 53317);
+    fn directed_broadcast_uses_the_netmask() {
+        let ip = Ipv4Addr::new(192, 168, 43, 7);
+        // /24 → .255
+        assert_eq!(
+            directed_broadcast(ip, Ipv4Addr::new(255, 255, 255, 0)),
+            Some(Ipv4Addr::new(192, 168, 43, 255))
+        );
+        // /16 → .255.255
+        assert_eq!(
+            directed_broadcast(ip, Ipv4Addr::new(255, 255, 0, 0)),
+            Some(Ipv4Addr::new(192, 168, 255, 255))
+        );
+        // /20 → 192.168.32.15 | ~mask
+        assert_eq!(
+            directed_broadcast(
+                Ipv4Addr::new(192, 168, 32, 7),
+                Ipv4Addr::new(255, 255, 240, 0)
+            ),
+            Some(Ipv4Addr::new(192, 168, 47, 255))
+        );
+        // Android hotspot peer addresses are /32-ish; nothing useful to send.
+        assert_eq!(
+            directed_broadcast(Ipv4Addr::new(192, 168, 43, 1), Ipv4Addr::BROADCAST),
+            None
+        );
+    }
+
+    #[test]
+    fn broadcast_dests_always_include_the_limited_broadcast() {
+        let dests = broadcast_dests(53317);
         assert!(dests.contains(&"255.255.255.255:53317".parse().unwrap()));
-        assert!(dests.contains(&"192.168.43.255:53317".parse().unwrap()));
-        // No subnet address when the local IP is unknown.
-        let dests = broadcast_dests_for(None, 53317);
-        assert_eq!(dests.len(), 1);
+        assert!(!dests.is_empty());
     }
 
     fn free_udp_port() -> u16 {

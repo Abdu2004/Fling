@@ -60,6 +60,9 @@ pub struct AppState {
     pub inbound_meta: Mutex<HashMap<String, InboundMeta>>,
     pub outbound: Mutex<HashMap<String, OutboundMeta>>,
     pub discovery: Option<Arc<Discovery>>,
+    /// Why discovery is unavailable, if it is. Shown in Settings → Debug and
+    /// emitted once at startup instead of being silently swallowed.
+    pub discovery_error: Option<String>,
     pub server_addr: Option<SocketAddr>,
     pub server_error: Option<String>,
     pub sync_plan: Mutex<Option<SyncPlan>>,
@@ -113,11 +116,19 @@ impl AppState {
         let history = HistoryStore::open(data_dir.join(fling_core::history::HISTORY_FILE))
             .map_err(|err| format!("cannot open history: {err}"))?;
 
+        let mut discovery_error = None;
         let discovery = match discovery_port {
             Some(port) => match Discovery::bind(port).await {
                 Ok(discovery) => Some(Arc::new(discovery)),
                 Err(err) => {
-                    tracing::warn!("multicast discovery unavailable: {err}");
+                    // Do not fall back to another port: peers announce on 53317,
+                    // so a silent fallback would look like "nothing is nearby".
+                    let message = format!(
+                        "Device discovery is unavailable: cannot listen on UDP {port} ({err}). \
+                         Close other Fling or LocalSend instances and restart the app."
+                    );
+                    tracing::error!("{message}");
+                    discovery_error = Some(message);
                     None
                 }
             },
@@ -140,6 +151,7 @@ impl AppState {
             inbound_meta: Mutex::new(HashMap::new()),
             outbound: Mutex::new(HashMap::new()),
             discovery,
+            discovery_error,
             server_addr,
             server_error,
             sync_plan: Mutex::new(None),

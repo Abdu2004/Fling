@@ -3,6 +3,8 @@
 //! Owns the core node for the lifetime of the window, exposes typed commands to
 //! `apps/ui`, and forwards core events as `fling://*` webview events.
 
+#[cfg(target_os = "android")]
+mod android;
 pub mod commands;
 pub mod dto;
 mod events;
@@ -12,6 +14,11 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Install logcat logging and the panic hook before anything else can
+    // panic: without it a release-build panic aborts with no logcat trace.
+    #[cfg(target_os = "android")]
+    android::install();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -26,6 +33,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::discover,
+            commands::discovery_diagnostics,
             commands::start_receiving,
             commands::stop_receiving,
             commands::send,

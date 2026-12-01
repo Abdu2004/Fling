@@ -2,7 +2,12 @@ import { MockBridge } from "./mock";
 import { TauriBridge } from "./tauri";
 import type { FlingBridge } from "./types";
 
-export type { FlingBridge, FileToSend } from "./types";
+export type {
+  DiscoveryDiagnostic,
+  FlingBridge,
+  FileToSend,
+  ScanOutcome,
+} from "./types";
 export { TauriBridge } from "./tauri";
 
 /**

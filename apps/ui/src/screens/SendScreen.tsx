@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useAppStore } from "../store/appStore";
 import type { Device } from "../types";
 import type { FileToSend } from "../bridge";
+import { ScannerSheet } from "../components/Scanner/ScannerSheet";
 import {
   Badge,
   Button,
@@ -30,15 +31,15 @@ export function SendScreen() {
   const refresh = useAppStore((state) => state.refreshDevices);
   const sendTo = useAppStore((state) => state.sendTo);
   const pickFiles = useAppStore((state) => state.pickFiles);
-  const scanQr = useAppStore((state) => state.scanQr);
   const openPicker = useAppStore((state) => state.openPicker);
+  const myCode = useAppStore((state) => state.connection.qrPayload);
 
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<Device | null>(null);
   const [files, setFiles] = useState<FileToSend[]>([]);
   const [sending, setSending] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const isAndroid =
     typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
@@ -72,14 +73,8 @@ export function SendScreen() {
     addFiles(picked);
   }
 
-  async function scanCode(): Promise<void> {
-    setScanning(true);
-    const device = await scanQr();
-    setScanning(false);
-    if (device) {
-      setQuery("");
-      setTarget(device);
-    }
+  function scanCode(): void {
+    setScannerOpen(true);
   }
 
   async function submit(): Promise<void> {
@@ -101,11 +96,7 @@ export function SendScreen() {
         actions={
           <div className="flex gap-2">
             {isAndroid ? (
-              <Button
-                size="sm"
-                loading={scanning}
-                onClick={() => void scanCode()}
-              >
+              <Button size="sm" onClick={scanCode}>
                 <QrIcon size={15} /> Scan QR
               </Button>
             ) : null}
@@ -150,7 +141,7 @@ export function SendScreen() {
           }
           action={
             isAndroid ? (
-              <Button loading={scanning} onClick={() => void scanCode()}>
+              <Button onClick={scanCode}>
                 <QrIcon size={16} /> Scan QR
               </Button>
             ) : (
@@ -282,6 +273,18 @@ export function SendScreen() {
           </ul>
         )}
       </Modal>
+
+      {scannerOpen ? (
+        <ScannerSheet
+          myCode={myCode || undefined}
+          onClose={() => setScannerOpen(false)}
+          onConnected={(device) => {
+            setScannerOpen(false);
+            setQuery("");
+            setTarget(device);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

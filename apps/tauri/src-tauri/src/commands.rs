@@ -41,6 +41,9 @@ pub async fn bootstrap(
     if let Some(error) = &state.server_error {
         let _ = app.emit("fling://error", error.clone());
     }
+    if let Some(error) = &state.discovery_error {
+        let _ = app.emit("fling://error", error.clone());
+    }
     Ok(UiBootstrap {
         device,
         settings,
@@ -48,6 +51,28 @@ pub async fn bootstrap(
         history,
         devices,
     })
+}
+
+#[tauri::command]
+pub fn discovery_diagnostics(state: State<'_, Arc<AppState>>) -> serde_json::Value {
+    match &state.discovery {
+        Some(discovery) => match serde_json::to_value(discovery.diagnostic()) {
+            Ok(mut value) => {
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("available".into(), serde_json::Value::Bool(true));
+                }
+                value
+            }
+            Err(err) => serde_json::json!({ "available": false, "error": err.to_string() }),
+        },
+        None => serde_json::json!({
+            "available": false,
+            "error": state
+                .discovery_error
+                .clone()
+                .unwrap_or_else(|| "discovery is disabled for this build".to_string()),
+        }),
+    }
 }
 
 #[tauri::command]

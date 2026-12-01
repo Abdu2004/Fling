@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+### Fixed
+- Android release APKs no longer lose the bundled ML Kit barcode model: the
+  `gen/android` project is tracked, `scripts/patch-android.sh` re-applies the
+  dependency/signing/permission edits idempotently and fails the build when
+  `com.google.mlkit:barcode-scanning` is not in the release classpath, and an
+  Android CI job asserts the model and the embedded UI are inside the APK.
+- Phones on the same Wi-Fi can now receive discovery announcements: the app
+  holds a `WifiManager.MulticastLock` while foregrounded, broadcasts to each
+  interface's netmask-derived directed address as well as `255.255.255.255`,
+  replies to fresh announcements with a unicast reply, and surfaces
+  bind/announce errors instead of failing silently.
+- QR scanning requests camera permission before opening the camera, shows
+  denied/failed states with a Settings deep link and a retry, and holds the
+  camera only while scanning.
+
+### Added
+- Xender-style scanner UI: windowed camera behind a dark scrim with a cutout,
+  corner brackets, a sweeping scan line, Scan / My code tabs, and a
+  `idle → scanning → decoded → connecting → connected | error` state machine
+  with Vitest coverage.
+- Panic hook and `android_logger` so Rust panics reach `adb logcat -s Fling:V`.
+- Settings → Debug panel showing discovery sockets, interfaces, broadcast
+  targets and packet counters.
+
 ## [0.1.0] - 2026-11-25
 ### Added
 - LocalSend protocol v2.2 core: multicast discovery, register, prepare-upload,

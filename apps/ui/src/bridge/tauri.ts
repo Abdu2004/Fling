@@ -12,7 +12,12 @@ import type {
   TransferFile,
   TransferStatus,
 } from "../types";
-import type { FileToSend, FlingBridge } from "./types";
+import type {
+  DiscoveryDiagnostic,
+  FileToSend,
+  FlingBridge,
+  ScanOutcome,
+} from "./types";
 import type { FsEntry, FsRoot, PickerTab } from "../files/types";
 
 interface Bootstrap {
@@ -287,34 +292,64 @@ export class TauriBridge implements FlingBridge {
     return invoke<string | null>("pick_folder");
   }
 
-  async scanQr(): Promise<Device | null> {
+  async scanQr(): Promise<ScanOutcome> {
     const { checkPermissions, requestPermissions, scan } = await import(
       "@tauri-apps/plugin-barcode-scanner"
     );
-    // The native scanner throws instead of prompting, so ask first. Android
-    // only shows the system dialog once; after a permanent denial the user has
-    // to allow Camera in app settings.
-    let permission = await checkPermissions();
-    if (permission !== "granted") {
-      permission = await requestPermissions();
-    }
-    if (permission !== "granted") {
-      throw new Error(
-        "Camera permission is off. Open Settings → Apps → Fling → Permissions and allow Camera, then tap Scan QR again.",
-      );
-    }
-    let content: string;
+    // Never open the camera without permission: on Android the native scanner
+    // throws (and used to take the app down) instead of prompting.
     try {
-      // No format filter: the plugin mis-maps a QR-only list and ML Kit then
-      // scans nothing at all. All formats includes QR_CODE.
-      const result = await scan({ windowed: false });
-      content = result.content;
+      let permission = await checkPermissions();
+      if (permission !== "granted") {
+        permission = await requestPermissions();
+      }
+      if (permission !== "granted") {
+        return { kind: "denied" };
+      }
+    } catch (error) {
+      return {
+        kind: "error",
+        message: error instanceof Error ? error.message : String(error ?? ""),
+      };
+    }
+
+    try {
+      // `windowed` puts the camera *behind* the transparent webview so the
+      // React overlay (scrim, cutout, brackets, scan line) draws on top of the
+      // live feed. No format filter: the plugin mis-maps a QR-only list and
+      // ML Kit then scans nothing at all — all formats includes QR_CODE.
+      const result = await scan({ windowed: true });
+      return { kind: "decoded", content: result.content };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error ?? "");
-      if (/cancel/i.test(message)) return null;
-      throw error;
+      if (/cancel/i.test(message)) return { kind: "cancelled" };
+      return { kind: "error", message };
     }
-    return invoke<Device>("connect_scanned", { payload: content });
+  }
+
+  async cancelQr(): Promise<void> {
+    try {
+      const { cancel } = await import("@tauri-apps/plugin-barcode-scanner");
+      await cancel();
+    } catch {
+      // Nothing was scanning; the overlay still closes.
+    }
+  }
+
+  async connectQr(content: string): Promise<Device> {
+    // `connect_scanned` performs the pinned-TLS /register handshake. Bound it
+    // here so the UI can show a retry instead of hanging on an unreachable IP.
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error("timed out")), 10_000);
+    });
+    return Promise.race([
+      invoke<Device>("connect_scanned", { payload: content }),
+      timeout,
+    ]);
+  }
+
+  async discoveryDiagnostics(): Promise<DiscoveryDiagnostic> {
+    return invoke<DiscoveryDiagnostic>("discovery_diagnostics");
   }
 
   async listRoots(): Promise<FsRoot[]> {

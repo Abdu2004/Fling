@@ -37,36 +37,67 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
 
 fn spawn_discovery(app: AppHandle, state: Arc<AppState>) {
     let Some(discovery) = state.discovery.clone() else {
+        if let Some(error) = &state.discovery_error {
+            let _ = app.emit("fling://error", error.clone());
+        }
         return;
     };
 
     {
+        let app = app.clone();
         let discovery = discovery.clone();
         let state = state.clone();
         tauri::async_runtime::spawn(async move {
+            // Re-announce every 3s while running: a peer that opens later, or a
+            // phone whose Wi-Fi stack dropped a packet, still finds us quickly.
             let mut ticker = tokio::time::interval(Duration::from_secs(3));
             loop {
                 ticker.tick().await;
                 if let Err(err) = discovery.announce(&state.node.device_info()).await {
                     tracing::debug!("discovery announce failed: {err}");
                 }
+                let _ = app.emit("fling://discovery", discovery.diagnostic());
             }
         });
     }
 
     tauri::async_runtime::spawn(async move {
+        // When we last answered a given peer, so a peer that announces every 3s
+        // does not get a unicast reply on every single packet.
+        let mut last_reply: std::collections::HashMap<String, Instant> =
+            std::collections::HashMap::new();
         loop {
             match discovery.recv().await {
                 Ok((info, addr)) => {
+                    // Self-filtering compares fingerprints: aliases are shared
+                    // and IPs are reused, the certificate fingerprint is unique
+                    // per install.
                     if info.fingerprint == state.node.fingerprint() {
                         continue;
                     }
-                    state
-                        .peers
-                        .lock()
-                        .unwrap()
-                        .insert(info.fingerprint.clone(), PeerRecord { info, addr });
-                    let _ = app.emit("fling://devices", state.device_list());
+                    let known = state.peers.lock().unwrap().contains_key(&info.fingerprint);
+                    state.peers.lock().unwrap().insert(
+                        info.fingerprint.clone(),
+                        PeerRecord {
+                            info: info.clone(),
+                            addr,
+                        },
+                    );
+                    if !known {
+                        let _ = app.emit("fling://devices", state.device_list());
+                    }
+                    // Answer a fresh announcement with a unicast reply so the
+                    // phone that opened second sees the one already open even
+                    // if its own broadcast never got through.
+                    let due = last_reply
+                        .get(&info.fingerprint)
+                        .is_none_or(|at| at.elapsed() > Duration::from_secs(2));
+                    if info.announce == Some(true) && due {
+                        last_reply.insert(info.fingerprint.clone(), Instant::now());
+                        if let Err(err) = discovery.reply(&state.node.device_info(), addr).await {
+                            tracing::debug!(%addr, "discovery reply failed: {err}");
+                        }
+                    }
                 }
                 Err(err) => {
                     tracing::debug!("discovery receive failed: {err}");

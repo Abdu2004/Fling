@@ -118,29 +118,49 @@ Windows bundles are not built yet.
 
 ### Android (APK)
 
-Requires JDK 17+, Android SDK 35+, NDK 27 and the four Rust Android targets.
+Requires JDK 17+, Android SDK 35+, NDK 27 and the Rust `aarch64-linux-android`
+target.
+
+The Android project lives in `apps/tauri/src-tauri/gen/android` and is **tracked
+in git**. There are no manual Gradle edits to make: the bundled ML Kit barcode
+dependency, the debug-key release signing config, the `CAMERA` /
+`CHANGE_WIFI_MULTICAST_STATE` permissions and the `WifiManager.MulticastLock`
+all live there. Losing them from a clean checkout is what shipped release APKs
+that crashed with `NoClassDefFoundError` when the scanner opened, and phones
+that could send but never receive discovery announcements.
+
+A fresh clone already has the tracked project, but the glue files Tauri derives
+from `tauri.conf.json` (`app/tauri.properties`, `app/tauri.build.gradle.kts`,
+`app/src/main/assets/tauri.conf.json`, the webview bridge under
+`app/src/main/java/.../generated/`) are regenerated, so run `android init` once
+and then re-apply the tracked edits:
 
 ```bash
-export ANDROID_HOME=/path/to/android-sdk
-rustup target add aarch64-linux-android armv7-linux-androideabi \
-  i686-linux-android x86_64-linux-android
-cd apps/tauri/src-tauri
-npx --yes @tauri-apps/cli@^2 android init
-npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64
+cd apps/tauri
+npx --yes @tauri-apps/cli@^2 android init --ci
+cd ../..
 ```
+
+`android init` rewrites the folder, so always re-apply and verify the edits
+before building:
+
+```bash
+scripts/patch-android.sh          # idempotent; fails if ML Kit is missing from
+                                  # arm64ReleaseRuntimeClasspath
+scripts/patch-android.sh --no-verify   # patch only, skip the Gradle check
+```
+
+CI runs the same script (`.github/workflows/android.yml`) and asserts the
+resolved release dependencies contain `com.google.mlkit:barcode-scanning`.
 
 QR scanning needs the barcode model bundled, otherwise it only works where
-Google Play services can download the model. After `android init`, add this to
-the `dependencies` block in `gen/android/app/build.gradle.kts`:
-
-```kotlin
-implementation("com.google.mlkit:barcode-scanning:17.3.0")
-```
-
-The model comes from that artifact; the `BarcodeScanner` API classes come from
+Google Play services can download the model. The model comes from
+`com.google.mlkit:barcode-scanning`; the `BarcodeScanner` API classes come from
 its `play-services-mlkit-barcode-scanning` dependency. Do not exclude either
 one — removing the Play-Services artifact compiles but crashes with
-`NoClassDefFoundError` when scanning starts.
+`NoClassDefFoundError` when scanning starts. `app/proguard-rules.pro` keeps the
+ML Kit, Play-Services barcode and CameraX classes so a minified build keeps
+working.
 
 Tauri decides dev vs. production **only** from the `custom-protocol` Cargo
 feature, not from the Cargo profile (`tauri/build.rs`: `let dev = !custom_protocol;`).
@@ -155,25 +175,37 @@ custom-protocol = ["tauri/custom-protocol"]
 ```
 
 The test APK is signed with the debug key so it installs over earlier test
-builds; add this to the `release` build type in
-`gen/android/app/build.gradle.kts`:
+builds (`signingConfig = signingConfigs.getByName("debug")` in the tracked
+`release` build type).
 
-```kotlin
-getByName("release") {
-    signingConfig = signingConfigs.getByName("debug")
-}
-```
-
-Build the release native library first, then package it:
+The simplest build uses the Tauri CLI, which enables `custom-protocol` and
+produces the APK in one step:
 
 ```bash
+cd apps/tauri
+npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64
+# src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk
+```
+
+Or build each step by hand (useful when the Rust rebuild must be skipped):
+
+```bash
+rustup target add aarch64-linux-android
+./scripts/patch-android.sh
 cargo build --release --target aarch64-linux-android -p fling-desktop --lib \
   --features custom-protocol
 cp target/aarch64-linux-android/release/libfling_desktop_lib.so \
-  gen/android/app/src/main/jniLibs/arm64-v8a/
-cd gen/android
-FLING_SKIP_RUST_BUILD=1 ./gradlew clean assembleRelease
+  apps/tauri/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/
+cd apps/tauri/src-tauri/gen/android
+FLING_SKIP_RUST_BUILD=1 ./gradlew assembleRelease
 # app/build/outputs/apk/arm64/release/app-arm64-release.apk
+```
+
+Logcat crashes of the Rust side are tagged `Fling` (a panic hook and
+`android_logger` are installed at startup):
+
+```bash
+adb logcat -s Fling:V RustStdout:V chromium:V
 ```
 
 The release profile strips symbols and the ARM64 APK is ~19 MB instead of

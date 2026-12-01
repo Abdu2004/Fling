@@ -126,6 +126,41 @@ body {
   }
 }
 
+@keyframes fling-scan-sweep {
+  0% {
+    top: 2%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 98%;
+    opacity: 0;
+  }
+}
+
+/* Sweeping line inside the scanner cutout. */
+.fling-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  animation: fling-scan-sweep 2.4s ease-in-out infinite;
+}
+
+/*
+ * The barcode plugin's windowed mode mounts the camera preview *behind* the
+ * webview, so the page must stop painting its background while a scan is live.
+ */
+html.fling-camera-underlay,
+html.fling-camera-underlay body,
+html.fling-camera-underlay #root {
+  background: transparent !important;
+}
+
 @keyframes fling-rise {
   from {
     opacity: 0;
