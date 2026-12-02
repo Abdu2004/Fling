@@ -25,6 +25,10 @@ pub fn run() {
         .setup(|app| {
             #[cfg(mobile)]
             app.handle().plugin(tauri_plugin_barcode_scanner::init())?;
+            // Loads the Kotlin hotspot/joiner/media-scan bridge before any
+            // command can call into it.
+            #[cfg(target_os = "android")]
+            app.handle().plugin(android::plugin())?;
             let state = state::AppState::new(app.handle())?;
             app.manage(state.clone());
             events::spawn(app.handle().clone(), state);
@@ -40,6 +44,8 @@ pub fn run() {
             commands::pick_files,
             commands::pick_folder,
             commands::connect_scanned,
+            commands::join_hotspot,
+            commands::leave_hotspot,
             commands::list_roots,
             commands::list_directory,
             commands::list_media,

@@ -293,7 +293,7 @@ async fn transfer_resumes_after_connection_is_killed() {
     let received = wait_file(dst_dir.path(), "resume.bin").await;
     assert_eq!(sha(&received), digest);
     // Resume must reuse the receiver session, not start a second one.
-    let session_dirs = std::fs::read_dir(&receiver.config.download_dir)
+    let session_dirs = std::fs::read_dir(&receiver.config.staging_dir)
         .unwrap()
         .count();
     assert_eq!(

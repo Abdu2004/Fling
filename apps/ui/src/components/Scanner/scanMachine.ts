@@ -17,6 +17,7 @@ export type ScanState =
   | "idle"
   | "scanning"
   | "decoded"
+  | "hotspot"
   | "connecting"
   | "connected"
   | "error";
@@ -26,6 +27,13 @@ export type ScanEvent =
   | { type: "cancelled" }
   | { type: "permission-denied" }
   | { type: "decoded"; content: string }
+  | {
+      type: "hotspot";
+      content: string;
+      ssid: string;
+      password: string;
+    }
+  | { type: "joining"; content: string }
   | { type: "camera-unavailable"; message: string }
   | { type: "connected"; alias: string }
   | { type: "failed"; message: string }
@@ -38,6 +46,9 @@ export interface ScanContext {
   content?: string;
   alias?: string;
   error?: string;
+  /** Receiver hotspot advertised by the code, waiting for the user's OK. */
+  ssid?: string;
+  password?: string;
 }
 
 export const INITIAL_SCAN_CONTEXT: ScanContext = { state: "idle" };
@@ -67,6 +78,15 @@ export function scanReducer(
     case "camera-unavailable":
       return { state: "error", error: event.message };
     case "decoded":
+      return { state: "connecting", content: event.content };
+    case "hotspot":
+      return {
+        state: "hotspot",
+        content: event.content,
+        ssid: event.ssid,
+        password: event.password,
+      };
+    case "joining":
       return { state: "connecting", content: event.content };
     case "connected":
       return { ...context, state: "connected", alias: event.alias };

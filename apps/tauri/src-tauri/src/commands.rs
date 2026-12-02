@@ -87,9 +87,11 @@ pub async fn discover(state: State<'_, Arc<AppState>>) -> Result<Vec<UiDevice>, 
 }
 
 #[tauri::command]
+#[cfg_attr(not(target_os = "android"), allow(unused_mut))]
 pub async fn start_receiving(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
+    hotspot: Option<bool>,
 ) -> Result<UiConnection, String> {
     let server = state.server_addr.ok_or_else(|| {
         state
@@ -97,10 +99,40 @@ pub async fn start_receiving(
             .clone()
             .unwrap_or_else(|| "Fling's server is not running".into())
     })?;
+
+    let mut host = AppState::local_ip();
+    let mut ssid = String::new();
+    let mut password = String::new();
+    let mut hotspot_ready = false;
+    let mut note = None;
+
+    #[cfg(target_os = "android")]
+    if hotspot.unwrap_or(true) {
+        match crate::android::start_hotspot().await {
+            Ok(info) => {
+                tracing::info!(ssid = %info.ssid, ip = %info.host_ip, "hotspot ready");
+                ssid = info.ssid;
+                password = info.password;
+                if !info.host_ip.is_empty() {
+                    host = info.host_ip;
+                }
+                hotspot_ready = true;
+            }
+            Err(err) => {
+                tracing::warn!("hotspot unavailable: {err}");
+                note = Some(format!(
+                    "Could not start a private hotspot ({err}). Using this Wi-Fi — both phones must be on the same network."
+                ));
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = hotspot;
+
     let descriptor = ConnectionDescriptor::new(
-        "",
-        "",
-        AppState::local_ip(),
+        ssid,
+        password,
+        host,
         server.port(),
         state.node.fingerprint().to_string(),
         JOIN_TTL_SECS,
@@ -110,13 +142,49 @@ pub async fn start_receiving(
     {
         let mut flow = state.connection.lock().unwrap();
         flow.reset();
-        flow.start(descriptor.clone(), false)
+        flow.start(descriptor.clone(), hotspot_ready)
             .map_err(|err| err.to_string())?;
+        if hotspot_ready {
+            // The OS already confirmed the AP before returning from the plugin.
+            flow.hotspot_ready(std::time::Instant::now())
+                .map_err(|err| err.to_string())?;
+        }
     }
     *state.receiving.lock().unwrap() = Some(ReceiveState { descriptor });
+    *state.receive_note.lock().unwrap() = note;
     let connection = state.connection_dto();
     let _ = app.emit("fling://connection", connection.clone());
     Ok(connection)
+}
+
+/// Join the hotspot advertised by a scanner's QR code. Blocks until Android
+/// confirms the network, so `connect_scanned` can run straight afterwards.
+#[tauri::command]
+pub async fn join_hotspot(
+    state: State<'_, Arc<AppState>>,
+    ssid: String,
+    password: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::join_hotspot(&ssid, &password).await?;
+        *state.joined_hotspot.lock().unwrap() = Some(ssid);
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (&state, ssid, password);
+        Err("hotspot joining is only available in the Android app".into())
+    }
+}
+
+/// Leave a hotspot joined while sending and restore the normal network.
+#[tauri::command]
+pub fn leave_hotspot(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    crate::android::leave_hotspot();
+    state.joined_hotspot.lock().unwrap().take();
+    Ok(())
 }
 
 /// Turn a scanned QR payload into a direct peer. Discovery is not required:
@@ -179,8 +247,11 @@ pub async fn connect_scanned(
 
 #[tauri::command]
 pub async fn stop_receiving(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    crate::android::stop_hotspot().await;
     state.connection.lock().unwrap().reset();
     *state.receiving.lock().unwrap() = None;
+    *state.receive_note.lock().unwrap() = None;
     let _ = app.emit("fling://connection", UiConnection::idle());
     Ok(())
 }
@@ -585,6 +656,20 @@ pub async fn list_roots(
             storage: "quick".to_string(),
         });
     }
+    // Android receives into public Download/Fling. Expose it explicitly even
+    // when the app fell back to private storage this run, so the browser shows
+    // the folder users will find in their file manager.
+    #[cfg(target_os = "android")]
+    if let Some(public) = fling_core::storage::android_public_root() {
+        if public.is_dir() && public != received {
+            roots.push(UiFsRoot {
+                id: public.to_string_lossy().to_string(),
+                label: "Fling downloads".to_string(),
+                path: public.to_string_lossy().to_string(),
+                storage: "quick".to_string(),
+            });
+        }
+    }
     #[cfg(windows)]
     {
         for letter in b'A'..=b'Z' {
@@ -704,6 +789,23 @@ pub async fn list_media(app: AppHandle, kind: String) -> Result<Vec<UiFsEntry>, 
         let path = home.join(dir);
         if path.is_dir() {
             collect_media(&path, &extensions, 6, &mut out);
+        }
+    }
+    // Received photos/videos live under Download/Fling/<category>; include them
+    // in the matching tab so a transfer is visible there too.
+    #[cfg(target_os = "android")]
+    if let Some(root) = fling_core::storage::android_public_root() {
+        let category = match kind.as_str() {
+            "photos" => Some("Images"),
+            "videos" => Some("Videos"),
+            "music" => Some("Audio"),
+            _ => None,
+        };
+        if let Some(category) = category {
+            let path = root.join(category);
+            if path.is_dir() {
+                collect_media(&path, &extensions, 3, &mut out);
+            }
         }
     }
     out.sort_by_key(|item| std::cmp::Reverse(item.modified));

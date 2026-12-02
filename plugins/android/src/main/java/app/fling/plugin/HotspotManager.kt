@@ -6,19 +6,27 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.util.Log
 import androidx.core.content.ContextCompat
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Wraps [WifiManager.LocalOnlyHotspotReservation].
  *
- * Not compiled in this repository (no Android SDK available) — see
- * `plugins/android/README.md`.
+ * The OS owns the access point: SSID and password are regenerated every start
+ * and the reservation must be closed to free the radio.
  */
 class HotspotManager(private val context: Context) {
 
     sealed class Result {
-        data class Started(val ssid: String, val password: String) : Result()
+        data class Started(
+            val ssid: String,
+            val password: String,
+            val hostIp: String,
+        ) : Result()
+
         data class Failed(val reason: String) : Result()
         object Unsupported : Result()
     }
@@ -61,6 +69,7 @@ class HotspotManager(private val context: Context) {
         if (!starting.compareAndSet(false, true)) {
             return onResult(Result.Failed("hotspot start already in progress"))
         }
+        Log.i(TAG, "startLocalOnlyHotspot requested")
         runCatching {
             manager.startLocalOnlyHotspot(
                 object : WifiManager.LocalOnlyHotspotCallback() {
@@ -73,18 +82,23 @@ class HotspotManager(private val context: Context) {
                         if (ssid.isEmpty()) {
                             active.close()
                             reservation = null
+                            Log.w(TAG, "hotspot started without an SSID")
                             onResult(Result.Failed("OS returned no SSID"))
                         } else {
-                            onResult(Result.Started(ssid, password))
+                            val hostIp = localHotspotIp()
+                            Log.i(TAG, "hotspot started ssid=$ssid ip=$hostIp")
+                            onResult(Result.Started(ssid, password, hostIp))
                         }
                     }
 
                     override fun onStopped() {
+                        Log.i(TAG, "hotspot stopped by the OS")
                         starting.set(false)
                         reservation = null
                     }
 
                     override fun onFailed(reason: Int) {
+                        Log.w(TAG, "LocalOnlyHotspot failed reason=$reason")
                         starting.set(false)
                         reservation = null
                         onResult(Result.Failed("LocalOnlyHotspot error $reason"))
@@ -93,15 +107,43 @@ class HotspotManager(private val context: Context) {
                 null,
             )
         }.onFailure { err ->
+            Log.e(TAG, "startLocalOnlyHotspot threw", err)
             starting.set(false)
             onResult(Result.Failed(err.message ?: err.javaClass.simpleName))
         }
     }
 
+    /**
+     * The AP address is not exposed by the API. Pick the site-local IPv4 on a
+     * Wi-Fi interface; Android's local-only hotspot uses 192.168.43.1.
+     */
+    private fun localHotspotIp(): String {
+        val candidates = ArrayList<String>()
+        runCatching {
+            for (iface in NetworkInterface.getNetworkInterfaces()) {
+                if (!iface.isUp || iface.isLoopback) continue
+                for (address in iface.inetAddresses) {
+                    val ip = address as? Inet4Address ?: continue
+                    if (!ip.isSiteLocalAddress) continue
+                    candidates += ip.hostAddress ?: continue
+                }
+            }
+        }
+        return candidates.firstOrNull { it.startsWith("192.168.43.") }
+            ?: candidates.firstOrNull { it.startsWith("192.168.") }
+            ?: candidates.firstOrNull()
+            ?: ""
+    }
+
     /** Always call when the QR sheet closes: the OS keeps the AP otherwise. */
     fun stop() {
         runCatching { reservation?.close() }
+        if (reservation != null) Log.i(TAG, "hotspot reservation released")
         reservation = null
         starting.set(false)
+    }
+
+    private companion object {
+        const val TAG = "FlingConnection"
     }
 }

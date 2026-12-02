@@ -125,6 +125,7 @@ impl Node {
         }
         std::fs::create_dir_all(&config.data_dir)?;
         std::fs::create_dir_all(&config.download_dir)?;
+        std::fs::create_dir_all(&config.staging_dir)?;
         let identity = Identity::load_or_create(&config.data_dir, config.alias.clone())?;
         let (events, _) = broadcast::channel(256);
         Ok(Self {
@@ -264,7 +265,7 @@ impl Node {
         }
 
         let session_id = Uuid::new_v4().to_string();
-        let dir: PathBuf = self.config.download_dir.join(&session_id);
+        let dir: PathBuf = self.config.staging_dir.join(&session_id);
         std::fs::create_dir_all(&dir)?;
 
         let mut session_files = HashMap::new();

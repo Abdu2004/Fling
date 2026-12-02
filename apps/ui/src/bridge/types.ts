@@ -58,8 +58,12 @@ export interface FlingBridge {
   discover(): Promise<Device[]>;
   onDevices(listener: (devices: Device[]) => void): () => void;
 
-  startReceiving(): Promise<ConnectionState>;
+  startReceiving(hotspot?: boolean): Promise<ConnectionState>;
   stopReceiving(): Promise<void>;
+  /** Join the receiver's hotspot before connecting (Android only). */
+  joinHotspot?: (ssid: string, password: string) => Promise<void>;
+  /** Leave a joined hotspot and return to the normal network. */
+  leaveHotspot?: () => Promise<void>;
   onConnection(listener: (state: ConnectionState) => void): () => void;
 
   /** Native file picker; returns real paths when available. */

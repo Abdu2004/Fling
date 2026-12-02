@@ -43,6 +43,33 @@ describe("scanReducer", () => {
     expect(connected.alias).toBe("Pixel");
   });
 
+  it("pauses on a receiver hotspot until the user joins", () => {
+    const waiting = run([
+      { type: "start" },
+      {
+        type: "hotspot",
+        content: "code",
+        ssid: "Fling_1234",
+        password: "87654321",
+      },
+    ]);
+    expect(waiting.state).toBe("hotspot");
+    expect(waiting.ssid).toBe("Fling_1234");
+    expect(waiting.password).toBe("87654321");
+    const joining = scanReducer(waiting, { type: "joining", content: "code" });
+    expect(joining.state).toBe("connecting");
+    expect(joining.content).toBe("code");
+  });
+
+  it("keeps hotspot credentials from the QR payload", () => {
+    const parsed = parseQrPayload(payload({ ssid: "Fling_9", password: "pass1234" }));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.payload.ssid).toBe("Fling_9");
+      expect(parsed.payload.password).toBe("pass1234");
+    }
+  });
+
   it("treats a cancelled scan as a closed scanner", () => {
     expect(run([{ type: "start" }, { type: "cancelled" }]).state).toBe("idle");
   });

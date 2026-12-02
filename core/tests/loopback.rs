@@ -52,15 +52,14 @@ async fn two_nodes_transfer_a_file_with_matching_hash() {
         .expect("transfer succeeds");
     assert!(!session.is_empty());
 
-    // Receiver wrote exactly one file with identical bytes.
+    // Receiver wrote the file with identical bytes directly into its download
+    // folder (no per-session subfolder, so it is visible to the user).
     let mut found = None;
     for _ in 0..50 {
-        let dir = b_dir.path().join("downloads").join(&session);
-        if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
-            if let Ok(Some(entry)) = entries.next_entry().await {
-                found = Some(tokio::fs::read(entry.path()).await.unwrap());
-                break;
-            }
+        let path = b_dir.path().join("downloads").join("sample.txt");
+        if let Ok(bytes) = tokio::fs::read(&path).await {
+            found = Some(bytes);
+            break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

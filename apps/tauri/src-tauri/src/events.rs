@@ -191,7 +191,15 @@ fn spawn_node_events(app: AppHandle, state: Arc<AppState>) {
                         },
                     );
                 }
-                NodeEvent::FileReceived { file_id, .. } => {
+                NodeEvent::FileReceived { file_id, path, .. } => {
+                    // Make the new file visible to the gallery/media apps now,
+                    // rather than after the next reboot or media rescan.
+                    #[cfg(target_os = "android")]
+                    if state.settings.lock().unwrap().save_to_gallery {
+                        crate::android::scan_media_file(&app, &path);
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    let _ = &path;
                     let meta = state.inbound_meta.lock().unwrap().remove(&file_id);
                     if let Some(meta) = meta {
                         state.record_history(
@@ -308,6 +316,7 @@ fn spawn_transfer_events(app: AppHandle, state: Arc<AppState>) {
                 }
                 TransferEvent::SessionDone { session_id, .. } => {
                     state.outbound.lock().unwrap().remove(&session_id);
+                    leave_hotspot_if_joined(&state);
                     let _ = app.emit(
                         "fling://transfer-event",
                         UiTransferEvent::Done {
@@ -318,6 +327,7 @@ fn spawn_transfer_events(app: AppHandle, state: Arc<AppState>) {
                 }
                 TransferEvent::SessionFailed { session_id, error } => {
                     state.outbound.lock().unwrap().remove(&session_id);
+                    leave_hotspot_if_joined(&state);
                     let _ = app.emit(
                         "fling://transfer-event",
                         UiTransferEvent::Failed { session_id, error },
@@ -349,6 +359,17 @@ fn spawn_connection_ticker(app: AppHandle, state: Arc<AppState>) {
             let _ = app.emit("fling://connection", state.connection_dto());
         }
     });
+}
+
+/// Release a hotspot join once the transfer is over, so the phone returns to
+/// its normal (possibly mobile-data) network instead of a dead access point.
+fn leave_hotspot_if_joined(state: &AppState) {
+    if state.joined_hotspot.lock().unwrap().is_none() {
+        return;
+    }
+    #[cfg(target_os = "android")]
+    crate::android::leave_hotspot();
+    state.joined_hotspot.lock().unwrap().take();
 }
 
 /// Kept so the adapter contract is explicit in one place.

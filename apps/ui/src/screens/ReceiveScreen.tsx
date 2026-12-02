@@ -21,6 +21,7 @@ export function ReceiveScreen() {
   const start = useAppStore((state) => state.startReceiving);
   const stop = useAppStore((state) => state.stopReceiving);
   const [busy, setBusy] = useState(false);
+  const [hotspot, setHotspot] = useState(true);
 
   const idle = connection.stage === "idle";
   const starting = connection.stage === "starting-hotspot";
@@ -33,7 +34,7 @@ export function ReceiveScreen() {
     <div>
       <ScreenHeader
         title="Receive"
-        subtitle="Connect with a QR code. Files land in your download folder."
+        subtitle="Connect with a QR code. Files land in Download/Fling and appear in your gallery."
       />
 
       {idle || failed ? (
@@ -52,13 +53,28 @@ export function ReceiveScreen() {
           {failed && connection.note ? (
             <p className="relative mt-3 text-xs text-danger">{connection.note}</p>
           ) : null}
-          <div className="relative mt-6 flex justify-center">
+          <label className="relative mx-auto mt-6 flex max-w-sm cursor-pointer items-start gap-3 rounded-xl border border-line bg-bg/40 px-3.5 py-3 text-left">
+            <input
+              type="checkbox"
+              checked={hotspot}
+              onChange={(event) => setHotspot(event.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-[var(--color-primary)]"
+            />
+            <span>
+              <span className="block text-sm font-medium">Use a private hotspot</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                Works even when the sender is on mobile data. Falls back to this
+                Wi-Fi if Android refuses.
+              </span>
+            </span>
+          </label>
+          <div className="relative mt-4 flex justify-center">
             <Button
               size="lg"
               loading={busy}
               onClick={() => {
                 setBusy(true);
-                void start().finally(() => setBusy(false));
+                void start(hotspot).finally(() => setBusy(false));
               }}
             >
               <QrIcon size={19} /> Start receiving

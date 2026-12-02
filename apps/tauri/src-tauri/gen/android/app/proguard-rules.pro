@@ -37,6 +37,15 @@
 -keep class app.tauri.barcodescanner.** { *; }
 -dontwarn app.tauri.barcodescanner.**
 
+# Fling's own mobile plugin is loaded by class name from Rust and its
+# @Command methods are discovered by reflection, so R8 must not rename or
+# remove any of it.
+-keep class app.fling.plugin.** { *; }
+-keepclassmembers class app.fling.plugin.** {
+    @app.tauri.annotation.Command <methods>;
+}
+-dontwarn app.fling.plugin.**
+
 # Native methods and annotations used by Tauri/Wry.
 -keepclasseswithmembernames class * { native <methods>; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod

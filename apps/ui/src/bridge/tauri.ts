@@ -338,9 +338,9 @@ export class TauriBridge implements FlingBridge {
     return () => this.deviceListeners.delete(listener);
   }
 
-  async startReceiving(): Promise<ConnectionState> {
+  async startReceiving(hotspot = true): Promise<ConnectionState> {
     await this.ensureListening();
-    const state = await invoke<ConnectionState>("start_receiving");
+    const state = await invoke<ConnectionState>("start_receiving", { hotspot });
     this.connectionCache = state;
     return state;
   }
@@ -348,6 +348,14 @@ export class TauriBridge implements FlingBridge {
   async stopReceiving(): Promise<void> {
     await invoke("stop_receiving");
     this.connectionCache = idle();
+  }
+
+  async joinHotspot(ssid: string, password: string): Promise<void> {
+    await invoke("join_hotspot", { ssid, password });
+  }
+
+  async leaveHotspot(): Promise<void> {
+    await invoke("leave_hotspot");
   }
 
   onConnection(listener: (state: ConnectionState) => void): () => void {

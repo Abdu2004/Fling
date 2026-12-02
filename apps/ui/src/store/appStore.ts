@@ -42,8 +42,10 @@ export interface AppState {
   dispose: () => void;
   navigate: (route: Route) => void;
   refreshDevices: () => Promise<void>;
-  startReceiving: () => Promise<void>;
+  startReceiving: (hotspot?: boolean) => Promise<void>;
   stopReceiving: () => Promise<void>;
+  joinHotspot: (ssid: string, password: string) => Promise<void>;
+  leaveHotspot: () => Promise<void>;
   pickFiles: () => Promise<FileToSend[]>;
   scanQr: () => Promise<ScanOutcome>;
   cancelQr: () => Promise<void>;
@@ -192,9 +194,9 @@ export function createAppStore(bridge: FlingBridge) {
       }
     },
 
-    startReceiving: async () => {
+    startReceiving: async (hotspot = true) => {
       try {
-        const connection = await bridge.startReceiving();
+        const connection = await bridge.startReceiving(hotspot);
         set({ connection });
       } catch (error) {
         get().toast(errorMessage(error, "Could not start receiving"), "danger");
@@ -204,6 +206,17 @@ export function createAppStore(bridge: FlingBridge) {
     stopReceiving: async () => {
       await bridge.stopReceiving();
       set({ connection: idleConnection });
+    },
+
+    joinHotspot: async (ssid, password) => {
+      if (!bridge.joinHotspot) {
+        throw new Error("Joining a hotspot is only available in the Android app");
+      }
+      await bridge.joinHotspot(ssid, password);
+    },
+
+    leaveHotspot: async () => {
+      await bridge.leaveHotspot?.();
     },
 
     pickFiles: async () => {

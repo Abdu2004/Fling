@@ -261,7 +261,7 @@ fn load_manifest(node: &Node, session_id: &str) -> Result<(std::path::PathBuf, R
     {
         return Err(FlingError::BadRequest("invalid session id".into()));
     }
-    let dir = node.config.download_dir.join(session_id);
+    let dir = node.config.staging_dir.join(session_id);
     let manifest = ResumeManifest::load(&dir)?
         .ok_or_else(|| FlingError::Forbidden("unknown or expired session".into()))?;
     if manifest.cancelled {
@@ -494,13 +494,21 @@ async fn finalize(
     let parent_rel = &components[..components.len().saturating_sub(1)];
     let mut parent = match &manifest.sync_root {
         Some(root) => state.node.config.data_dir.join("sync").join(root),
-        None => dir.clone(),
+        None => state.node.config.download_dir.clone(),
     };
     for c in parent_rel {
         parent.push(c);
     }
     tokio::fs::create_dir_all(&parent).await?;
-    let destination = unique_path(&parent, &file_name);
+    // `None` on a normal receive means the public Downloads/Fling/<category>
+    // tree; sync keeps its folder structure under the sync root.
+    let destination = if manifest.sync_root.is_none() {
+        crate::storage::received_path(&parent, &file_name, state.node.config.categorize_downloads)?
+    } else {
+        unique_path(&parent, &file_name)
+    };
+    // The staging tree lives next to the final destination (both under
+    // shared storage on Android), so this is an atomic same-filesystem move.
     tokio::fs::rename(&part_path, &destination).await?;
 
     let all_done = with_manifest(&state, &dir, &q.session_id, false, |fresh| {

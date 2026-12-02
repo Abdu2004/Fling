@@ -23,6 +23,13 @@ pub struct NodeConfig {
     pub download_dir: PathBuf,
     /// Where the device certificate and session manifests live.
     pub data_dir: PathBuf,
+    /// Scratch space for in-flight transfers. Kept apart from `download_dir`
+    /// so a half-written file never appears in the user's Downloads folder.
+    pub staging_dir: PathBuf,
+    /// Sort received files into `Images`/`Videos`/`Audio`/`Documents` under
+    /// `download_dir`. Enabled by the Android shell, which points
+    /// `download_dir` at public shared storage.
+    pub categorize_downloads: bool,
     /// Accept transfers from any peer without a prompt (dev/tests only).
     pub auto_accept: bool,
     /// Fingerprints that skip the accept prompt.
@@ -51,7 +58,9 @@ impl Default for NodeConfig {
             discovery_port: DEFAULT_PORT,
             bind_addr: SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)),
             download_dir: data_dir.join("downloads"),
+            staging_dir: data_dir.join("incoming"),
             data_dir,
+            categorize_downloads: false,
             auto_accept: false,
             trusted_devices: HashSet::new(),
             max_sessions: 16,
@@ -71,6 +80,7 @@ impl NodeConfig {
     pub fn with_dirs(mut self, data_dir: impl Into<PathBuf>) -> Self {
         let data = data_dir.into();
         self.download_dir = data.join("downloads");
+        self.staging_dir = data.join("incoming");
         self.data_dir = data;
         self
     }
@@ -118,5 +128,6 @@ mod tests {
         assert_eq!(cfg.port, 1234);
         assert_eq!(cfg.bind_addr.port(), 1234);
         assert_eq!(cfg.download_dir, PathBuf::from("/tmp/x/downloads"));
+        assert_eq!(cfg.staging_dir, PathBuf::from("/tmp/x/incoming"));
     }
 }

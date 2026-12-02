@@ -47,6 +47,8 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
   const scanQr = useAppStore((state) => state.scanQr);
   const cancelQr = useAppStore((state) => state.cancelQr);
   const connectQr = useAppStore((state) => state.connectQr);
+  const joinHotspot = useAppStore((state) => state.joinHotspot);
+  const leaveHotspot = useAppStore((state) => state.leaveHotspot);
   const toast = useAppStore((state) => state.toast);
 
   // Bumped on every new attempt so a late result from a cancelled camera is
@@ -61,14 +63,20 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
 
   const close = useCallback(() => {
     void releaseCamera();
+    // A scan that never reached the transfer screen must not leave the phone
+    // parked on the receiver's dead access point.
+    void leaveHotspot();
     dispatch({ type: "close" });
     onClose();
-  }, [onClose, releaseCamera]);
+  }, [leaveHotspot, onClose, releaseCamera]);
 
   const runConnect = useCallback(
     async (content: string) => {
       dispatch({ type: "decoded", content });
       haptic();
+      // Release the camera before the network handshake: holding it through a
+      // slow connect is what made the previous flow feel stuck.
+      void releaseCamera();
       const current = ++attempt.current;
       try {
         const device = await connectQr(content);
@@ -89,8 +97,27 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
         dispatch({ type: "failed", message: connectErrorMessage(error) });
       }
     },
-    [connectQr, onConnected],
+    [connectQr, onConnected, releaseCamera],
   );
+
+  /** Join the receiver's hotspot, then run the pinned-TLS connect. */
+  const joinAndConnect = useCallback(async () => {
+    const content = scan.content;
+    const ssid = scan.ssid;
+    if (!content || !ssid) return;
+    dispatch({ type: "joining", content });
+    const current = ++attempt.current;
+    try {
+      await joinHotspot(ssid, scan.password ?? "");
+      if (!alive.current || current !== attempt.current) return;
+      console.info("[fling] joined hotspot", { ssid });
+      // runConnect starts a fresh attempt; the network is up at this point.
+      void runConnect(content);
+    } catch (error) {
+      if (!alive.current) return;
+      dispatch({ type: "failed", message: connectErrorMessage(error) });
+    }
+  }, [joinHotspot, runConnect, scan.content, scan.password, scan.ssid]);
 
   const startScan = useCallback(async () => {
     const current = ++attempt.current;
@@ -105,6 +132,18 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
         if (!parsed.ok) {
           toast(parsed.error, "danger");
           continue;
+        }
+        if (parsed.payload.ssid) {
+          // The receiver made its own hotspot: stop the camera, explain, and
+          // join only after the user agrees.
+          void releaseCamera();
+          dispatch({
+            type: "hotspot",
+            content: outcome.content,
+            ssid: parsed.payload.ssid,
+            password: parsed.payload.password,
+          });
+          return;
         }
         void runConnect(outcome.content);
         return;
@@ -131,7 +170,7 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
       });
       return;
     }
-  }, [close, runConnect, scanQr, toast]);
+  }, [close, releaseCamera, runConnect, scanQr, toast]);
 
   // Log every transition so a stuck scan is diagnosable from logcat.
   useEffect(() => {
@@ -158,7 +197,13 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
   useEffect(() => {
     const onHidden = () => {
       if (document.visibilityState !== "hidden") return;
-      if (scan.state !== "scanning" && scan.state !== "decoded") return;
+      if (
+        scan.state !== "scanning" &&
+        scan.state !== "decoded" &&
+        scan.state !== "hotspot"
+      ) {
+        return;
+      }
       void releaseCamera();
       dispatch({ type: "cancelled" });
     };
@@ -180,6 +225,7 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
       myCode={myCode}
       onCancel={() => void close()}
       onRetry={retry}
+      onJoinHotspot={() => void joinAndConnect()}
       onOpenSettings={() => void openCameraSettings()}
     />
   );

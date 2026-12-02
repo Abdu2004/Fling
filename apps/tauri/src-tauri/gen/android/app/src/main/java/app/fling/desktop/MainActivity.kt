@@ -15,6 +15,29 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     requestStorageAccessOnce()
+    requestHotspotAccessOnce()
+  }
+
+  /**
+   * `LocalOnlyHotspot` and `WifiNetworkSpecifier` need fine location on
+   * Android 12 and older, and nearby-Wi-Fi on 13+. Ask once per install; a
+   * denial falls back to shared Wi-Fi instead of blocking receiving.
+   */
+  private fun requestHotspotAccessOnce() {
+    val prefs = getSharedPreferences("fling", MODE_PRIVATE)
+    if (prefs.getBoolean("asked_hotspot", false)) return
+    prefs.edit().putBoolean("asked_hotspot", true).apply()
+    val wanted =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+          Manifest.permission.NEARBY_WIFI_DEVICES,
+          Manifest.permission.ACCESS_FINE_LOCATION,
+        )
+      } else {
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+      }
+    val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 4343)
   }
 
   /**
@@ -36,7 +59,10 @@ class MainActivity : TauriActivity() {
           Manifest.permission.READ_MEDIA_AUDIO,
         )
       } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        arrayOf(
+          Manifest.permission.READ_EXTERNAL_STORAGE,
+          Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        )
       }
     val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 4242)

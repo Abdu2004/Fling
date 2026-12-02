@@ -52,6 +52,10 @@ pub struct AppState {
     pub history: Mutex<HistoryStore>,
     pub connection: Mutex<fling_core::ConnectionFlow>,
     pub receiving: Mutex<Option<ReceiveState>>,
+    /// Why the receiver is on shared Wi-Fi instead of its own hotspot.
+    pub receive_note: Mutex<Option<String>>,
+    /// Hotspot this app joined as a sender (SSID), cleared on disconnect.
+    pub joined_hotspot: Mutex<Option<String>>,
     pub peers: Mutex<HashMap<String, PeerRecord>>,
     /// QR join tokens learned by scanning, keyed by the peer fingerprint.
     pub join_tokens: Mutex<HashMap<String, String>>,
@@ -103,6 +107,28 @@ impl AppState {
             .with_dirs(&data_dir)
             .with_port(http_port);
         config.auto_accept = auto_accept;
+
+        // Android: received files belong in public shared storage so the file
+        // manager and gallery can see them. Probe before committing: if the
+        // folder is not writable yet (permission prompt pending, work profile,
+        // or a locked-down OEM build) fall back to app storage so Fling still
+        // starts and can receive.
+        #[cfg(target_os = "android")]
+        if let Some(root) = fling_core::storage::android_public_root() {
+            let staging = root.join(".incoming");
+            if std::fs::create_dir_all(root.join("Images")).is_ok()
+                && std::fs::create_dir_all(&staging).is_ok()
+            {
+                config.download_dir = root;
+                config.staging_dir = staging;
+                config.categorize_downloads = true;
+            } else {
+                tracing::warn!(
+                    dir = %root.display(),
+                    "public downloads not writable; received files use app storage"
+                );
+            }
+        }
         let node = Arc::new(Node::new(config).map_err(|err| err.to_string())?);
 
         let (server_addr, server_error) = match fling_core::serve(node.clone()).await {
@@ -145,6 +171,8 @@ impl AppState {
             history: Mutex::new(history),
             connection: Mutex::new(fling_core::ConnectionFlow::with_default_timeout()),
             receiving: Mutex::new(None),
+            receive_note: Mutex::new(None),
+            joined_hotspot: Mutex::new(None),
             peers: Mutex::new(HashMap::new()),
             join_tokens: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
@@ -221,10 +249,11 @@ impl AppState {
             .map(|d| d.seconds_left(fling_core::qr::now_unix()))
             .unwrap_or(0);
         let note = match flow.state() {
-            fling_core::ConnectionState::SameWifiFallback { .. } => Some(
-                "Desktop builds use shared Wi-Fi. Hotspot creation is handled by the platform plugin."
-                    .to_string(),
-            ),
+            fling_core::ConnectionState::SameWifiFallback { .. } => {
+                self.receive_note.lock().unwrap().clone().or_else(|| {
+                    Some("Using this Wi-Fi. Both devices must be on the same network.".to_string())
+                })
+            }
             fling_core::ConnectionState::Failed(error) => Some(error.to_string()),
             _ => None,
         };

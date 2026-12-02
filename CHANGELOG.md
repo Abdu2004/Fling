@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 ### Fixed
+- Received files are now visible to the user: on Android they are written to
+  public `Download/Fling/` (`Images`, `Videos`, `Audio`, `Documents`) instead of
+  the private app sandbox, in-flight bytes stay in a hidden staging folder, and
+  the Files screen lists the new public folder alongside app storage.
+- Android's MediaStore is told about each received file through
+  `MediaScannerConnection.scanFile`, so photos and videos appear in the gallery
+  without a reboot (respects the existing "Save to gallery" setting).
+- The scanner now releases the camera as soon as a code decodes, including when
+  it pauses for a hotspot prompt, instead of holding it through the TLS
+  handshake.
+- Scanning a hotspot QR code no longer tries to connect over the current
+  network: the scanner explains that the receiver is on its own Wi-Fi and joins
+  the advertised SSID on confirmation, then connects.
 - Android release APKs no longer lose the bundled ML Kit barcode model: the
   `gen/android` project is tracked, `scripts/patch-android.sh` re-applies the
   dependency/signing/permission edits idempotently and fails the build when
@@ -31,6 +44,16 @@
   root listing shows the error with a retry instead of a blank screen.
 
 ### Added
+- Hotspot Mode: the Receive screen can create an Android local-only hotspot
+  (`LocalOnlyHotspot`), advertises its SSID/password/IP in the existing signed
+  QR payload, and releases the reservation on stop. The sender joins with
+  `WifiNetworkSpecifier`, binds the app process to that network so the core can
+  reach `192.168.43.1` while mobile data is up, and unbinds when the transfer
+  finishes. Shared Wi-Fi remains the fallback when Android refuses.
+- Kotlin `FlingConnectionPlugin` (`startHotspot`, `stopHotspot`, `joinNetwork`,
+  `leaveNetwork`, `scanMediaFile`) is compiled into the Android app and driven
+  from Rust through Tauri's mobile plugin handle; `scripts/patch-android.sh`
+  restores those sources and permissions after an Android project regeneration.
 - Xender-style scanner UI: windowed camera behind a dark scrim with a cutout,
   corner brackets, a sweeping scan line, Scan / My code tabs, and a
   `idle → scanning → decoded → connecting → connected | error` state machine

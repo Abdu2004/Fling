@@ -138,7 +138,65 @@ add_permission CHANGE_WIFI_MULTICAST_STATE "receive announcements from peers (An
 add_permission READ_EXTERNAL_STORAGE "read from the in-app file browser on Android 12 and older"
 add_permission READ_MEDIA_IMAGES "browse photos on Android 13+"
 add_permission READ_MEDIA_VIDEO "browse videos on Android 13+"
-add_permission READ_MEDIA_AUDIO "browse music on Android 13+"
+add_permission CHANGE_WIFI_STATE "create and join the private hotspot"
+add_permission ACCESS_NETWORK_STATE "inspect the joined hotspot network"
+add_permission CHANGE_NETWORK_STATE "route app traffic over the joined hotspot"
+add_permission ACCESS_FINE_LOCATION "LocalOnlyHotspot on Android 12 and older"
+add_permission NEARBY_WIFI_DEVICES "LocalOnlyHotspot and Wi-Fi join on Android 13+"
+
+# Writing to public Download/Fling only needs storage permission up to Android 9.
+if ! grep -q 'WRITE_EXTERNAL_STORAGE' "$MANIFEST"; then
+  python3 - "$MANIFEST" <<'PYEOF'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+line = (
+    '    <uses-permission\n'
+    '        android:name="android.permission.WRITE_EXTERNAL_STORAGE"\n'
+    '        android:maxSdkVersion="28" />\n'
+)
+anchor = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+text = text.replace(anchor, anchor + line, 1)
+open(path, 'w').write(text)
+PYEOF
+  note "declared WRITE_EXTERNAL_STORAGE (maxSdk 28)"
+  changed=1
+fi
+
+# Direct file-path writes into Download need legacy storage on Android 10.
+if ! grep -q 'requestLegacyExternalStorage' "$MANIFEST"; then
+  python3 - "$MANIFEST" <<'PYEOF'
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+text = text.replace(
+    '<application\n',
+    '<application\n        android:requestLegacyExternalStorage="true"\n',
+    1,
+)
+open(path, 'w').write(text)
+PYEOF
+  note "enabled requestLegacyExternalStorage for Android 10"
+  changed=1
+fi
+
+# ---------------------------------------------------------------------------
+# 3b. Kotlin plugin: hotspot + Wi-Fi join + media scan
+# ---------------------------------------------------------------------------
+PLUGIN_SRC="$ROOT/plugins/android/src/main/java/app/fling/plugin"
+PLUGIN_DST="$APP_DIR/src/main/java/app/fling/plugin"
+if [[ -d "$PLUGIN_SRC" ]]; then
+  mkdir -p "$PLUGIN_DST"
+  for file in FlingConnectionPlugin.kt HotspotManager.kt WifiJoiner.kt MediaIndex.kt; do
+    if [[ -f "$PLUGIN_SRC/$file" ]] && ! cmp -s "$PLUGIN_SRC/$file" "$PLUGIN_DST/$file"; then
+      cp "$PLUGIN_SRC/$file" "$PLUGIN_DST/$file"
+      note "copied $file into the Android app"
+      changed=1
+    fi
+  done
+fi
 
 # ---------------------------------------------------------------------------
 # 3. MainActivity: hold WifiManager.MulticastLock while the app is foregrounded
@@ -166,6 +224,29 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     requestStorageAccessOnce()
+    requestHotspotAccessOnce()
+  }
+
+  /**
+   * `LocalOnlyHotspot` and `WifiNetworkSpecifier` need fine location on
+   * Android 12 and older, and nearby-Wi-Fi on 13+. Ask once per install; a
+   * denial falls back to shared Wi-Fi instead of blocking receiving.
+   */
+  private fun requestHotspotAccessOnce() {
+    val prefs = getSharedPreferences("fling", MODE_PRIVATE)
+    if (prefs.getBoolean("asked_hotspot", false)) return
+    prefs.edit().putBoolean("asked_hotspot", true).apply()
+    val wanted =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+          Manifest.permission.NEARBY_WIFI_DEVICES,
+          Manifest.permission.ACCESS_FINE_LOCATION,
+        )
+      } else {
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+      }
+    val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 4343)
   }
 
   /**
@@ -187,7 +268,10 @@ class MainActivity : TauriActivity() {
           Manifest.permission.READ_MEDIA_AUDIO,
         )
       } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        arrayOf(
+          Manifest.permission.READ_EXTERNAL_STORAGE,
+          Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        )
       }
     val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 4242)
@@ -250,6 +334,15 @@ if ! grep -q 'mlkit' "$PROGUARD"; then
 
 -keep class app.tauri.barcodescanner.** { *; }
 -dontwarn app.tauri.barcodescanner.**
+
+# Fling's own mobile plugin is loaded by class name from Rust and its
+# @Command methods are discovered by reflection, so R8 must not rename or
+# remove any of it.
+-keep class app.fling.plugin.** { *; }
+-keepclassmembers class app.fling.plugin.** {
+    @app.tauri.annotation.Command <methods>;
+}
+-dontwarn app.fling.plugin.**
 
 # Native methods and annotations used by Tauri/Wry.
 -keepclasseswithmembernames class * { native <methods>; }

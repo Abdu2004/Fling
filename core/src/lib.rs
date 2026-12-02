@@ -20,6 +20,7 @@ pub mod node;
 pub mod qr;
 pub mod server;
 pub mod settings;
+pub mod storage;
 pub mod sync;
 pub mod transfer;
 pub mod util;

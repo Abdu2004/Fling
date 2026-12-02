@@ -22,7 +22,8 @@ use crate::model::{
     DeviceInfo, ErrorResponse, InfoResponse, PrepareUploadRequest, PrepareUploadResponse,
 };
 use crate::node::{Node, NodeEvent};
-use crate::util::{sanitize_filename, unique_path};
+use crate::storage::received_path;
+use crate::util::sanitize_filename;
 
 pub const API_PREFIX: &str = "/api/localsend/v2";
 
@@ -275,8 +276,14 @@ async fn upload(
         )
     };
 
-    let safe_name = sanitize_filename(&file_name)?;
-    let path = unique_path(&session.dir, &safe_name);
+    // Write straight to the public destination (Downloads/Fling/<category> on
+    // Android) rather than a session folder, so the file is visible in a file
+    // manager and the gallery as soon as the bytes land.
+    let path = received_path(
+        &state.node.config.download_dir,
+        &file_name,
+        state.node.config.categorize_downloads,
+    )?;
     let mut out = tokio::fs::File::create(&path).await?;
     let mut hasher = Sha256::new();
     let mut received: u64 = 0;

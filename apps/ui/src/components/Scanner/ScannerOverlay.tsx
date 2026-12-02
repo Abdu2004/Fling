@@ -9,6 +9,8 @@ export interface ScannerOverlayProps {
   onCancel: () => void;
   onRetry: () => void;
   onOpenSettings: () => void;
+  /** Join the receiver's hotspot, then connect. */
+  onJoinHotspot?: () => void;
 }
 
 type Tab = "scan" | "mine";
@@ -29,6 +31,7 @@ export function ScannerOverlay({
   onCancel,
   onRetry,
   onOpenSettings,
+  onJoinHotspot,
 }: ScannerOverlayProps) {
   const [tab, setTab] = useState<Tab>("scan");
   const state = scan.state;
@@ -49,11 +52,13 @@ export function ScannerOverlay({
       ? "Connecting…"
       : state === "connected"
         ? "Connected!"
-        : failed
-          ? (scan.error ?? "Couldn't reach that device.")
-          : state === "scanning"
-            ? "Align the QR code inside the frame"
-            : "Getting the camera ready…";
+        : state === "hotspot"
+          ? "This device is on its own Wi-Fi"
+          : failed
+            ? (scan.error ?? "Couldn't reach that device.")
+            : state === "scanning"
+              ? "Align the QR code inside the frame"
+              : "Getting the camera ready…";
 
   return (
     <div
@@ -133,6 +138,32 @@ export function ScannerOverlay({
             {confirmed ? <CheckIcon /> : null}
             <span className="text-center">{hint}</span>
           </div>
+
+          {state === "hotspot" ? (
+            <div className="w-full max-w-xs rounded-2xl bg-white/10 p-4 text-center backdrop-blur">
+              <p className="text-sm font-semibold">Join “{scan.ssid}”?</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/70">
+                This device is not on your Wi-Fi. Fling can join the receiver’s
+                temporary hotspot and send the files directly, no data used.
+              </p>
+              <div className="mt-3 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={onJoinHotspot}
+                  className="h-11 rounded-xl bg-white text-sm font-semibold text-black"
+                >
+                  Join hotspot
+                </button>
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="h-11 rounded-xl border border-white/25 text-sm font-medium text-white/90"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {failed ? (
             <div className="flex w-full max-w-xs flex-col gap-2">
