@@ -46,6 +46,8 @@ export interface AppState {
   stopReceiving: () => Promise<void>;
   joinHotspot: (ssid: string, password: string) => Promise<void>;
   leaveHotspot: () => Promise<void>;
+  /** Ensure Wi-Fi/location are usable, opening Android Settings when needed. */
+  checkNetwork: (mode: "send" | "receive") => Promise<boolean>;
   pickFiles: () => Promise<FileToSend[]>;
   scanQr: () => Promise<ScanOutcome>;
   cancelQr: () => Promise<void>;
@@ -217,6 +219,17 @@ export function createAppStore(bridge: FlingBridge) {
 
     leaveHotspot: async () => {
       await bridge.leaveHotspot?.();
+    },
+
+    checkNetwork: async (mode) => {
+      try {
+        const status = await bridge.checkNetworkState?.(mode, true);
+        return status?.prompted ?? false;
+      } catch (error) {
+        // A settings check must never block sending or receiving.
+        console.warn("[fling] network state check failed", error);
+        return false;
+      }
     },
 
     pickFiles: async () => {

@@ -20,6 +20,8 @@ export function ReceiveScreen() {
   const connection = useAppStore((state) => state.connection);
   const start = useAppStore((state) => state.startReceiving);
   const stop = useAppStore((state) => state.stopReceiving);
+  const checkNetwork = useAppStore((state) => state.checkNetwork);
+  const toast = useAppStore((state) => state.toast);
   const [busy, setBusy] = useState(false);
   const [hotspot, setHotspot] = useState(true);
 
@@ -74,7 +76,22 @@ export function ReceiveScreen() {
               loading={busy}
               onClick={() => {
                 setBusy(true);
-                void start(hotspot).finally(() => setBusy(false));
+                void (async () => {
+                  // Android 12+ cannot enable location for us, and Wi-Fi
+                  // scanning (the hotspot's client side) needs it. Open the
+                  // right panel instead of failing with a generic error.
+                  const prompted = await checkNetwork("receive");
+                  if (prompted) {
+                    toast(
+                      "Enable the setting Fling opened, then start receiving again.",
+                      "info",
+                    );
+                    setBusy(false);
+                    return;
+                  }
+                  await start(hotspot);
+                  setBusy(false);
+                })();
               }}
             >
               <QrIcon size={19} /> Start receiving

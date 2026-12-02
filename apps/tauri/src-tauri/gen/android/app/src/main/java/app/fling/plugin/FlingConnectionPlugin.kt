@@ -28,6 +28,7 @@ class FlingConnectionPlugin(private val activity: Activity) : Plugin(activity) {
 
     private val hotspot = HotspotManager(activity)
     private val joiner = WifiJoiner(activity)
+    private val networkState = NetworkState(activity, hotspot)
     private var lastError: String? = null
     private var joinedSsid: String? = null
 
@@ -114,6 +115,44 @@ class FlingConnectionPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().apply { put("path", path) })
     }
 
+    /** Current access-point address, re-read after the AP interface settles. */
+    @Command
+    fun hotspotAddress(invoke: Invoke) {
+        val ip = hotspot.address()
+        Log.i(TAG, "hotspotAddress -> $ip")
+        invoke.resolve(JSObject().apply {
+            put("hostIp", ip)
+            put("running", hotspot.isRunning())
+        })
+    }
+
+    /** Gateway of the hotspot this phone joined, i.e. the receiver's address. */
+    @Command
+    fun networkGateway(invoke: Invoke) {
+        val ip = joiner.gatewayIp()
+        Log.i(TAG, "networkGateway -> $ip")
+        invoke.resolve(JSObject().apply { put("hostIp", ip) })
+    }
+
+    /**
+     * Android 12+ blocks programmatic Wi-Fi/location changes; report the state
+     * and optionally open the matching system panel. `mode` is "send" or
+     * "receive" because a hotspot is expected while receiving.
+     */
+    @Command
+    fun checkNetworkState(invoke: Invoke) {
+        val args = invoke.parseArgs(NetworkStateArgs::class.java)
+        activity.runOnUiThread {
+            val snapshot = networkState.check(args.mode ?: "send", args.prompt)
+            invoke.resolve(JSObject().apply {
+                put("wifiEnabled", snapshot.wifiEnabled)
+                put("locationEnabled", snapshot.locationEnabled)
+                put("hotspotActive", snapshot.hotspotActive)
+                put("prompted", snapshot.prompted)
+            })
+        }
+    }
+
     @Command
     fun connectionState(invoke: Invoke) {
         invoke.resolve(JSObject().apply {
@@ -135,6 +174,11 @@ class FlingConnectionPlugin(private val activity: Activity) : Plugin(activity) {
 
     private class ScanArgs {
         var path: String? = null
+    }
+
+    private class NetworkStateArgs {
+        var mode: String? = null
+        var prompt: Boolean = true
     }
 
     private companion object {

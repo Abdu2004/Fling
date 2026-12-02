@@ -32,6 +32,8 @@ export function SendScreen() {
   const sendTo = useAppStore((state) => state.sendTo);
   const pickFiles = useAppStore((state) => state.pickFiles);
   const openPicker = useAppStore((state) => state.openPicker);
+  const checkNetwork = useAppStore((state) => state.checkNetwork);
+  const toast = useAppStore((state) => state.toast);
   const myCode = useAppStore((state) => state.connection.qrPayload);
 
   const [query, setQuery] = useState("");
@@ -73,7 +75,15 @@ export function SendScreen() {
     addFiles(picked);
   }
 
-  function scanCode(): void {
+  async function scanCode(): Promise<void> {
+    // Joining the receiver's hotspot is a Wi-Fi action: on Android 12+ a
+    // disabled radio or location service blocks it without a prompt we can
+    // show ourselves, so send the user to the right settings panel first.
+    const prompted = await checkNetwork("send");
+    if (prompted) {
+      toast("Enable the setting Fling opened, then scan the code again.", "info");
+      return;
+    }
     setScannerOpen(true);
   }
 

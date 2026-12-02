@@ -87,7 +87,16 @@ class HotspotManager(private val context: Context) {
                         } else {
                             val hostIp = localHotspotIp()
                             Log.i(TAG, "hotspot started ssid=$ssid ip=$hostIp")
-                            onResult(Result.Started(ssid, password, hostIp))
+                            if (hostIp.isEmpty()) {
+                                // The AP interface can take a moment to get its
+                                // 192.168.43.1 address. Resolve it shortly so
+                                // the QR never carries the old Wi-Fi IP.
+                                retryHostIp(ssid, 0) { resolved ->
+                                    onResult(Result.Started(ssid, password, resolved))
+                                }
+                            } else {
+                                onResult(Result.Started(ssid, password, hostIp))
+                            }
                         }
                     }
 
@@ -114,25 +123,62 @@ class HotspotManager(private val context: Context) {
     }
 
     /**
+     * Re-read the access-point address a few times. Starting the hotspot and
+     * assigning ap0's IPv4 are not atomic, and an empty address would make the
+     * QR fall back to the stale Wi-Fi IP (the client -> host failure).
+     */
+    private fun retryHostIp(ssid: String, attempt: Int, onResolved: (String) -> Unit) {
+        if (attempt >= 10) {
+            Log.w(TAG, "hotspot ssid=$ssid has no IPv4 after retries")
+            onResolved("")
+            return
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val ip = localHotspotIp()
+            if (ip.isNotEmpty()) {
+                Log.i(TAG, "hotspot ssid=$ssid resolved ip=$ip after ${attempt + 1} retries")
+                onResolved(ip)
+            } else {
+                retryHostIp(ssid, attempt + 1, onResolved)
+            }
+        }, 150L)
+    }
+
+    /** The access-point address, or an empty string when no hotspot is up. */
+    fun address(): String = if (reservation == null) "" else localHotspotIp()
+
+    fun isRunning(): Boolean = reservation != null
+
+    /**
      * The AP address is not exposed by the API. Pick the site-local IPv4 on a
      * Wi-Fi interface; Android's local-only hotspot uses 192.168.43.1.
      */
     private fun localHotspotIp(): String {
-        val candidates = ArrayList<String>()
+        val apCandidates = ArrayList<String>()
         runCatching {
             for (iface in NetworkInterface.getNetworkInterfaces()) {
                 if (!iface.isUp || iface.isLoopback) continue
+                val name = iface.name.lowercase()
+                // Do not accept a generic 192.168.x address here: on devices
+                // that keep the Wi-Fi client up while the AP starts, that is
+                // the *old* network's IP, and putting it in the QR is what
+                // stopped the client from reaching this host.
+                val apLike = name.startsWith("ap") ||
+                    name.startsWith("swlan") ||
+                    name.startsWith("softap") ||
+                    name.matches(Regex("wlan[1-9].*"))
                 for (address in iface.inetAddresses) {
                     val ip = address as? Inet4Address ?: continue
                     if (!ip.isSiteLocalAddress) continue
-                    candidates += ip.hostAddress ?: continue
+                    val text = ip.hostAddress ?: continue
+                    if (text.startsWith("192.168.43.")) return text
+                    if (apLike) apCandidates += text
                 }
             }
         }
-        return candidates.firstOrNull { it.startsWith("192.168.43.") }
-            ?: candidates.firstOrNull { it.startsWith("192.168.") }
-            ?: candidates.firstOrNull()
-            ?: ""
+        // Empty is a valid answer: the caller retries, and the Rust side falls
+        // back to its own interface detection rather than trusting a stale IP.
+        return apCandidates.firstOrNull() ?: ""
     }
 
     /** Always call when the QR sheet closes: the OS keeps the AP otherwise. */

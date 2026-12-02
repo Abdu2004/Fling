@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { NetworkStatus } from "./types";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ConflictPolicy,
@@ -356,6 +357,13 @@ export class TauriBridge implements FlingBridge {
 
   async leaveHotspot(): Promise<void> {
     await invoke("leave_hotspot");
+  }
+
+  async checkNetworkState(
+    mode: "send" | "receive",
+    prompt = true,
+  ): Promise<NetworkStatus> {
+    return invoke<NetworkStatus>("check_network_state", { mode, prompt });
   }
 
   onConnection(listener: (state: ConnectionState) => void): () => void {

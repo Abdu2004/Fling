@@ -33,7 +33,10 @@
           "$DOCUMENT/**",
           "$PICTURE/**",
           "$VIDEO/**",
-          "$AUDIO/**"
+          "$AUDIO/**",
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "/storage/emulated/0/**"
         ]
       }
     }

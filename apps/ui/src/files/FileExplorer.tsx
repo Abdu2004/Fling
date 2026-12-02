@@ -159,7 +159,9 @@ function FileSurface({ tab, picker = false }: { tab: PickerTab; picker?: boolean
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [query, setQuery] = useState("");
   const [showHidden, setShowHidden] = useState(false);
-  const [view, setView] = useState<ViewMode>("list");
+  // Photos/videos/music open as a thumbnail grid (Xender/Photos style); the
+  // folder browser keeps the denser list.
+  const [view, setView] = useState<ViewMode>(tab === "files" ? "list" : "grid");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [preview, setPreview] = useState<FsEntry | null>(null);
   const [details, setDetails] = useState<FsEntry | null>(null);
@@ -200,6 +202,7 @@ function FileSurface({ tab, picker = false }: { tab: PickerTab; picker?: boolean
   useEffect(() => {
     setQuery("");
     setLimit(PAGE_SIZE);
+    setView(tab === "files" ? "list" : "grid");
   }, [path, tab]);
 
   const filtered = useMemo(
@@ -537,11 +540,19 @@ function FileSurface({ tab, picker = false }: { tab: PickerTab; picker?: boolean
                 ))}
               </ul>
             ) : (
-              <ul className="grid grid-cols-2 gap-2.5 tab:grid-cols-3 desk:grid-cols-4">
+              <ul
+                className={cx(
+                  "grid gap-2",
+                  isFiles
+                    ? "grid-cols-2 tab:grid-cols-3 desk:grid-cols-4"
+                    : "grid-cols-3 gap-1.5 tab:grid-cols-4 desk:grid-cols-6",
+                )}
+              >
                 {visible.map((entry) => (
                   <EntryCard
                     key={entry.path}
                     entry={entry}
+                    media={!isFiles}
                     selected={isSelected(selection, entry.path)}
                     onActivate={() => activate(entry)}
                     onLongPress={() => {
@@ -840,14 +851,23 @@ function EntryCard({
   onActivate,
   onLongPress,
   onMenu,
+  media = false,
 }: {
   entry: FsEntry;
   selected: boolean;
   onActivate: () => void;
   onLongPress: () => void;
   onMenu: (x: number, y: number) => void;
+  /** Thumbnail grid (photos/videos) rather than the folder grid. */
+  media?: boolean;
 }) {
   const press = useLongPress(onLongPress, onActivate);
+  const visual =
+    entry.kind === "folder" ||
+    entry.kind === "image" ||
+    entry.kind === "video" ||
+    entry.thumb !== undefined;
+  const shape = media ? "aspect-square" : "aspect-[4/3]";
   return (
     <li className="[contain-intrinsic-size:190px] [content-visibility:auto]">
       <button
@@ -871,18 +891,18 @@ function EntryCard({
             </svg>
           </span>
         ) : null}
-        {entry.thumb || entry.kind === "folder" ? (
-          <span className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl">
-            {entry.thumb ? (
-              <FileThumb entry={entry} fill rounded="rounded-xl" />
-            ) : (
+        {visual ? (
+          <span className={`relative block ${shape} w-full overflow-hidden rounded-xl`}>
+            {entry.kind === "folder" ? (
               <span className="grid size-full place-items-center bg-primary/10 text-primary">
                 <FolderIcon size={34} />
               </span>
+            ) : (
+              <FileThumb entry={entry} fill rounded="rounded-xl" />
             )}
           </span>
         ) : (
-          <span className="grid aspect-[4/3] w-full place-items-center rounded-xl bg-surface-2">
+          <span className={`grid ${shape} w-full place-items-center rounded-xl bg-surface-2`}>
             <FileGlyph kind={entry.kind} size={44} label={entry.kind === "other" ? extensionLabel(entry.name) : undefined} />
           </span>
         )}

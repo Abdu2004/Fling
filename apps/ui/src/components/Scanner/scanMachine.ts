@@ -201,11 +201,20 @@ export function parseQrPayload(content: string, nowSeconds?: number): QrParseRes
 /** Human-readable reason for a failed connect attempt. */
 export function connectErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? "");
-  if (/timed? ?out|timeout/i.test(raw)) {
-    return "The other device did not answer. Keep its Receive screen open and try again.";
-  }
   if (/permission|camera/i.test(raw)) {
     return "Camera permission required to scan QR";
   }
-  return "Couldn't reach that device. Both phones must be on the same Wi-Fi.";
+  // Keep the two actionable core messages instead of flattening them into a
+  // generic failure: a wrong-device fingerprint is a security warning, and a
+  // rejected join token needs a fresh QR.
+  if (/different device answered/i.test(raw)) {
+    return "A different device answered. Show a fresh QR code and scan it again.";
+  }
+  if (/join token|expired|unauthori[sz]ed|rejected/i.test(raw)) {
+    return "That code is no longer valid. Show a fresh QR code and try again.";
+  }
+  if (/timed? ?out|timeout/i.test(raw)) {
+    return "The other device did not answer. Ensure you are connected to the same Wi-Fi or Hotspot.";
+  }
+  return "Could not reach device. Ensure you are connected to the same Wi-Fi or Hotspot.";
 }

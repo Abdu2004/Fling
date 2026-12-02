@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 ### Fixed
+- Client-to-hotspot-host transfers no longer fail: the HTTPS server always
+  binds `0.0.0.0` (one listener for Wi-Fi, hotspot and mobile data), the QR
+  carries the access point's own address rather than a stale Wi-Fi IP, and the
+  scanner prefers the gateway of the hotspot it actually joined before falling
+  back to the QR host, the Android hotspot gateways, and one routing retry.
+- A peer that cannot be reached now reports "Could not reach device. Ensure you
+  are connected to the same Wi-Fi or Hotspot." instead of a raw socket error;
+  a wrong-device TLS fingerprint and an expired join token keep their own
+  actionable messages.
+- Android 12+ prerequisites are checked before sending or receiving. When Wi-Fi
+  is off, location services are off, or a hotspot is in the way while joining,
+  Fling opens the matching system panel (`ACTION_WIFI`,
+  `ACTION_INTERNET_CONNECTIVITY`, `ACTION_LOCATION_SOURCE_SETTINGS`) because the
+  app cannot change those states itself.
+- The file browser now shows real image and video thumbnails on Android: the
+  asset protocol scope includes public shared storage and the app data folder,
+  videos render a muted first frame in their tile, and Photos/Videos open as a
+  thumbnail grid instead of a list of names.
 - Received files are now visible to the user: on Android they are written to
   public `Download/Fling/` (`Images`, `Videos`, `Audio`, `Documents`) instead of
   the private app sandbox, in-flight bytes stay in a hidden staging folder, and

@@ -69,6 +69,43 @@ pub async fn start_hotspot() -> Result<HotspotInfo, String> {
     call("startHotspot", serde_json::json!({})).await
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HotspotAddress {
+    pub host_ip: String,
+    #[serde(default)]
+    pub running: bool,
+}
+
+/// Re-read the access-point address after the interface has settled. Returns an
+/// empty string when no hotspot is running.
+pub async fn hotspot_address() -> Result<HotspotAddress, String> {
+    call("hotspotAddress", serde_json::json!({})).await
+}
+
+/// Gateway of the hotspot this phone joined (the receiver's IP). Empty when the
+/// phone is on a normal network.
+pub async fn network_gateway() -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Gateway {
+        #[serde(rename = "hostIp")]
+        host_ip: String,
+    }
+    let gateway: Gateway = call("networkGateway", serde_json::json!({})).await?;
+    Ok(gateway.host_ip)
+}
+
+pub async fn check_network_state(
+    mode: &str,
+    prompt: bool,
+) -> Result<crate::dto::NetworkStatus, String> {
+    call(
+        "checkNetworkState",
+        serde_json::json!({ "mode": mode, "prompt": prompt }),
+    )
+    .await
+}
+
 /// Release the hotspot reservation (Android keeps it alive otherwise).
 pub async fn stop_hotspot() {
     let result = handle().map(|handle| {

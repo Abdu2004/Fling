@@ -9,7 +9,7 @@ import type {
   Transfer,
   TransferFile,
 } from "../types";
-import type { FileToSend, FlingBridge } from "./types";
+import type { FileToSend, FlingBridge, NetworkStatus } from "./types";
 import type { FsEntry, FsRoot, PickerTab } from "../files/types";
 import { MOCK_ROOTS, mockEntries, mockMedia } from "../files/mockData";
 
@@ -312,6 +312,15 @@ export class MockBridge implements FlingBridge {
 
   async openPath(_path: string): Promise<boolean> {
     return true;
+  }
+
+  async checkNetworkState(): Promise<NetworkStatus> {
+    return {
+      wifiEnabled: true,
+      locationEnabled: true,
+      hotspotActive: false,
+      prompted: false,
+    };
   }
 
   fileUrl(_path: string): string | null {

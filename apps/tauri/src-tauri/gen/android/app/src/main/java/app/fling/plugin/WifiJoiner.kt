@@ -31,6 +31,7 @@ class WifiJoiner(private val context: Context) {
 
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var settled = false
+    private var joinedNetwork: Network? = null
 
     /** Requests a network matching [ssid]/[password]; replaces any previous request. */
     fun join(ssid: String, password: String, timeoutMs: Long = 30_000, onResult: (Result) -> Unit) {
@@ -60,7 +61,8 @@ class WifiJoiner(private val context: Context) {
                 // Route this app's sockets over the hotspot so the Rust core
                 // can reach 192.168.43.1 while mobile data is still up.
                 val bound = manager.bindProcessToNetwork(network)
-                Log.i(TAG, "joined hotspot ssid=$ssid bound=$bound")
+                joinedNetwork = network
+                Log.i(TAG, "joined hotspot ssid=$ssid bound=$bound gateway=${gatewayIp()}")
                 onResult(Result.Joined(network))
             }
 
@@ -102,8 +104,21 @@ class WifiJoiner(private val context: Context) {
         }, timeoutMs)
     }
 
+    /**
+     * Gateway of the joined hotspot, i.e. the receiver's address (normally
+     * 192.168.43.1). Asking LinkProperties is more reliable than trusting the
+     * IP printed in the QR, which can be the receiver's old Wi-Fi address.
+     */
+    fun gatewayIp(): String {
+        val network = joinedNetwork ?: return ""
+        val props = connectivity?.getLinkProperties(network) ?: return ""
+        val route = props.routes.firstOrNull { it.isDefaultRoute && it.hasGateway() }
+        return route?.gateway?.hostAddress ?: ""
+    }
+
     /** Release the request and unbind, so normal networking resumes. */
     fun leave() {
+        joinedNetwork = null
         val cb = callback ?: run {
             connectivity?.bindProcessToNetwork(null)
             return

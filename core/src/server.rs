@@ -39,13 +39,19 @@ pub struct RunningServer {
 }
 
 pub async fn serve(node: Arc<Node>) -> Result<RunningServer> {
-    let listener = TcpListener::bind(node.config.bind_addr).await?;
+    // Bind the wildcard address, not a LAN IP discovered at startup: on Android
+    // the hotspot interface (and its 192.168.43.1) appears *after* the server
+    // starts, and a socket bound to the old Wi-Fi address would silently reject
+    // every client that joins the hotspot.
+    let bind = SocketAddr::from(([0, 0, 0, 0], node.config.bind_addr.port()));
+    info!(%bind, "binding fling HTTPS server to all interfaces");
+    let listener = TcpListener::bind(bind).await?;
     let local_addr = listener.local_addr()?;
     let acceptor = TlsAcceptor::from(Arc::new(node.identity.server_config()?));
     let app = router(node.clone());
 
     tokio::spawn(async move {
-        info!(%local_addr, "fling HTTPS server listening");
+        info!(%local_addr, "fling HTTPS server listening on 0.0.0.0");
         loop {
             let (stream, peer) = match listener.accept().await {
                 Ok(v) => v,

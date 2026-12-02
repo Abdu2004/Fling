@@ -6,6 +6,11 @@ use thiserror::Error;
 pub enum FlingError {
     #[error("network error: {0}")]
     Network(String),
+    /// The peer address did not answer at the TCP/TLS layer. Kept separate
+    /// from other network failures so the shell can show one clean message
+    /// ("same Wi-Fi or Hotspot") instead of a socket error.
+    #[error("device unreachable: {0}")]
+    Unreachable(String),
     #[error("invalid request: {0}")]
     BadRequest(String),
     #[error("authentication failed: {0}")]
@@ -64,6 +69,15 @@ mod tests {
         assert_eq!(FlingError::ChecksumMismatch("x".into()).status_code(), 422);
         assert_eq!(FlingError::TooManyRequests("x".into()).status_code(), 429);
         assert_eq!(FlingError::Network("x".into()).status_code(), 500);
+        assert_eq!(FlingError::Unreachable("x".into()).status_code(), 500);
+    }
+
+    #[test]
+    fn unreachable_reads_cleanly() {
+        assert_eq!(
+            FlingError::Unreachable("192.168.43.1:53317".into()).to_string(),
+            "device unreachable: 192.168.43.1:53317"
+        );
     }
 
     #[test]

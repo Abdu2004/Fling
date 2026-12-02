@@ -38,6 +38,15 @@ export interface DiscoveryDiagnostic {
   lastError?: string | null;
 }
 
+/** Android 12+ prerequisites reported by the native shell. */
+export interface NetworkStatus {
+  wifiEnabled: boolean;
+  locationEnabled: boolean;
+  hotspotActive: boolean;
+  /** True when Fling opened a system settings panel for the user. */
+  prompted: boolean;
+}
+
 export type ScanOutcome =
   | { kind: "decoded"; content: string }
   | { kind: "cancelled" }
@@ -64,6 +73,11 @@ export interface FlingBridge {
   joinHotspot?: (ssid: string, password: string) => Promise<void>;
   /** Leave a joined hotspot and return to the normal network. */
   leaveHotspot?: () => Promise<void>;
+  /**
+   * Check Wi-Fi/location/hotspot state before sending or receiving. With
+   * `prompt`, Android opens the matching system panel when something is off.
+   */
+  checkNetworkState?: (mode: "send" | "receive", prompt?: boolean) => Promise<NetworkStatus>;
   onConnection(listener: (state: ConnectionState) => void): () => void;
 
   /** Native file picker; returns real paths when available. */

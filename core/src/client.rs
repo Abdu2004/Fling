@@ -502,9 +502,12 @@ impl PeerClient {
             .map_err(|_| {
                 FlingError::Network(format!("bad peer address {}:{}", self.host, self.port))
             })?;
+        // A refused/unroutable/timed-out connect is the "wrong network" case:
+        // report it as unreachable so the shell can show one actionable line
+        // instead of a raw OS error. Other network failures keep their detail.
         let tcp = TcpStream::connect(addr)
             .await
-            .map_err(|e| FlingError::Network(format!("connect to {addr} failed: {e}")))?;
+            .map_err(|e| FlingError::Unreachable(format!("{addr} ({e})")))?;
         tcp.set_nodelay(true).ok();
 
         let sender = match self.protocol {
@@ -512,10 +515,12 @@ impl PeerClient {
                 let connector = TlsConnector::from(self.tls.clone());
                 let server_name = ServerName::try_from(self.host.clone())
                     .map_err(|e| FlingError::Tls(format!("bad server name: {e}")))?;
-                let tls = connector
-                    .connect(server_name, tcp)
-                    .await
-                    .map_err(|e| FlingError::Tls(format!("TLS handshake failed: {e}")))?;
+                let tls = connector.connect(server_name, tcp).await.map_err(|e| {
+                    // A handshake failure at an address that accepted TCP is
+                    // almost always "something else is listening here" or a
+                    // stale QR address, not a real TLS configuration problem.
+                    FlingError::Unreachable(format!("{addr} (TLS handshake failed: {e})"))
+                })?;
                 if let Some(expected) = &self.expected_fingerprint {
                     crypto::verify_peer_fingerprint(tls.get_ref().1.peer_certificates(), expected)?;
                 }

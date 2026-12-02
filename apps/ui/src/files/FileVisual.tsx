@@ -149,12 +149,9 @@ export function FileThumb({
   const fileUrl = useAppStore((state) => state.fileUrl);
   const [failed, setFailed] = useState(false);
   const src = entry.thumb ?? fileUrl(entry.path);
+  const isVideo = entry.kind === "video";
   const showImage =
-    !failed &&
-    src &&
-    (entry.kind === "image" ||
-      entry.kind === "video" ||
-      entry.kind === "audio");
+    !failed && src && (entry.kind === "image" || isVideo);
 
   if (!showImage) {
     return (
@@ -173,15 +170,30 @@ export function FileThumb({
       }`}
       style={fill ? undefined : { width: size, height: size }}
     >
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={() => setFailed(true)}
-        className="size-full object-cover"
-      />
-      {entry.kind === "video" ? (
+      {isVideo ? (
+        // `#t=0.1` asks the decoder for a frame a fraction into the clip, so
+        // the tile shows a real poster instead of a black rectangle. No
+        // controls: tapping the tile opens the full preview.
+        <video
+          src={`${src}#t=0.1`}
+          muted
+          playsInline
+          preload="metadata"
+          draggable={false}
+          onError={() => setFailed(true)}
+          className="size-full object-cover"
+        />
+      ) : (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onError={() => setFailed(true)}
+          className="size-full object-cover"
+        />
+      )}
+      {isVideo ? (
         <span className="absolute inset-0 grid place-items-center bg-black/20 text-white">
           <span className="grid size-6 place-items-center rounded-full bg-black/55">
             <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">

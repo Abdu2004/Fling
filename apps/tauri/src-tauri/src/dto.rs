@@ -7,7 +7,18 @@ use fling_core::history::{HistoryEntry, TransferStatus};
 use fling_core::model::DeviceInfo;
 use fling_core::sync::{SyncBlockReason, SyncPlan};
 use fling_core::{ConnectionState, PendingUpload, SessionState, Settings, SyncStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// Android network prerequisites. `prompted` is true when Fling opened a
+/// system settings panel because the state was missing.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkStatus {
+    pub wifi_enabled: bool,
+    pub location_enabled: bool,
+    pub hotspot_active: bool,
+    pub prompted: bool,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

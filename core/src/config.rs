@@ -123,6 +123,19 @@ mod tests {
     }
 
     #[test]
+    fn every_port_keeps_the_wildcard_bind() {
+        // Asymmetric hotspot transfers came from a server bound to one LAN IP.
+        // The default and every builder must stay on 0.0.0.0 so the hotspot
+        // subnet (192.168.43.x) reaches the same listener.
+        let cfg = NodeConfig::default();
+        assert!(cfg.bind_addr.ip().is_unspecified());
+        assert_eq!(cfg.bind_addr.port(), crate::model::DEFAULT_PORT);
+        let cfg = cfg.with_port(41000);
+        assert!(cfg.bind_addr.ip().is_unspecified());
+        assert_eq!(cfg.bind_addr.port(), 41000);
+    }
+
+    #[test]
     fn builders_keep_dirs_consistent() {
         let cfg = NodeConfig::default().with_port(1234).with_dirs("/tmp/x");
         assert_eq!(cfg.port, 1234);

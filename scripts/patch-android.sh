@@ -189,7 +189,7 @@ PLUGIN_SRC="$ROOT/plugins/android/src/main/java/app/fling/plugin"
 PLUGIN_DST="$APP_DIR/src/main/java/app/fling/plugin"
 if [[ -d "$PLUGIN_SRC" ]]; then
   mkdir -p "$PLUGIN_DST"
-  for file in FlingConnectionPlugin.kt HotspotManager.kt WifiJoiner.kt MediaIndex.kt; do
+  for file in FlingConnectionPlugin.kt HotspotManager.kt WifiJoiner.kt NetworkState.kt MediaIndex.kt; do
     if [[ -f "$PLUGIN_SRC/$file" ]] && ! cmp -s "$PLUGIN_SRC/$file" "$PLUGIN_DST/$file"; then
       cp "$PLUGIN_SRC/$file" "$PLUGIN_DST/$file"
       note "copied $file into the Android app"

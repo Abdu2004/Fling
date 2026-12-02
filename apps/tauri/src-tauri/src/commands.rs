@@ -116,6 +116,19 @@ pub async fn start_receiving(
                 if !info.host_ip.is_empty() {
                     host = info.host_ip;
                 }
+                // The AP interface can get its address just after the
+                // callback; re-read it so the QR always carries the hotspot
+                // gateway and not the receiver's previous Wi-Fi IP.
+                if let Ok(address) = crate::android::hotspot_address().await {
+                    if !address.host_ip.is_empty() {
+                        host = address.host_ip;
+                    }
+                    tracing::info!(
+                        running = address.running,
+                        host = %host,
+                        "re-read hotspot address"
+                    );
+                }
                 hotspot_ready = true;
             }
             Err(err) => {
@@ -129,6 +142,12 @@ pub async fn start_receiving(
     #[cfg(not(target_os = "android"))]
     let _ = hotspot;
 
+    tracing::info!(
+        qr_host = %host,
+        port = server.port(),
+        hotspot = hotspot_ready,
+        "building receive QR"
+    );
     let descriptor = ConnectionDescriptor::new(
         ssid,
         password,
@@ -187,6 +206,30 @@ pub fn leave_hotspot(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     Ok(())
 }
 
+/// Android 12+ state check. When `prompt` is true and something is off, opens
+/// the matching system panel (Wi-Fi, internet/hotspot, or location) and reports
+/// which state was missing. No-op outside Android.
+#[tauri::command]
+pub async fn check_network_state(
+    mode: String,
+    prompt: bool,
+) -> Result<crate::dto::NetworkStatus, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::check_network_state(&mode, prompt).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (mode, prompt);
+        Ok(crate::dto::NetworkStatus {
+            wifi_enabled: true,
+            location_enabled: true,
+            hotspot_active: false,
+            prompted: false,
+        })
+    }
+}
+
 /// Turn a scanned QR payload into a direct peer. Discovery is not required:
 /// the code carries the host address, pinned fingerprint and join token.
 #[tauri::command]
@@ -197,9 +240,30 @@ pub async fn connect_scanned(
 ) -> Result<UiDevice, String> {
     let descriptor = ConnectionDescriptor::parse(&payload, fling_core::qr::now_unix())
         .map_err(|err| err.to_string())?;
-    let addr = format!("{}:{}", descriptor.host, descriptor.port)
-        .parse()
-        .map_err(|_| "the QR code contains an invalid address".to_string())?;
+
+    // Candidate hosts for this connect attempt, in order. The QR host is
+    // tried first. When the code carries hotspot credentials, the gateway of
+    // the network we actually joined is authoritative: a receiver that still
+    // had its old Wi-Fi IP when it rendered the code can put that stale address
+    // in the QR, and that is exactly the client -> host failure. The classic
+    // Android gateways are the last resort for older codes.
+    // Only the Android hotspot fallbacks mutate this list.
+    #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+    let mut hosts = Vec::from([descriptor.host.clone()]);
+    #[cfg(target_os = "android")]
+    if !descriptor.ssid.is_empty() {
+        if let Ok(gateway) = crate::android::network_gateway().await {
+            if !gateway.is_empty() && !hosts.contains(&gateway) {
+                tracing::info!(%gateway, qr_host = %descriptor.host, "using joined-hotspot gateway");
+                hosts.insert(0, gateway);
+            }
+        }
+        for gateway in ["192.168.43.1", "192.168.49.1"] {
+            if !hosts.iter().any(|host| host == gateway) {
+                hosts.push(gateway.to_string());
+            }
+        }
+    }
 
     let mut info = DeviceInfo {
         alias: "Scanned device".into(),
@@ -214,20 +278,64 @@ pub async fn connect_scanned(
         pin: None,
         fling: None,
     };
-    let client = PeerClient::from_device(&info, addr)
-        .map_err(|err| err.to_string())?
-        .with_pinned_fingerprint(descriptor.fingerprint.clone())
-        .with_join_token(descriptor.token.clone());
-    match client.register(&state.node.device_info()).await {
-        Ok(Some(remote)) if remote.fingerprint == descriptor.fingerprint => info = remote,
-        Ok(_) => {}
-        Err(err) => {
-            return Err(format!(
-                "Could not reach the device at {}: {err}. Keep the receiving screen open and put both devices on the same Wi-Fi.",
-                descriptor.host
-            ));
+    let mut connected: Option<std::net::SocketAddr> = None;
+    let mut wrong_identity = false;
+    'candidates: for (index, host) in hosts.iter().enumerate() {
+        let addr: std::net::SocketAddr = match format!("{host}:{}", descriptor.port).parse() {
+            Ok(addr) => addr,
+            Err(_) => continue,
+        };
+        // The first candidate gets a second attempt: Android's routing can
+        // lag a few hundred ms behind the "network available" callback.
+        let attempts = if index == 0 { 2 } else { 1 };
+        for attempt in 0..attempts {
+            let client = PeerClient::new(host.clone(), descriptor.port, Protocol::Https)
+                .map_err(|err| err.to_string())?
+                .with_pinned_fingerprint(descriptor.fingerprint.clone())
+                .with_join_token(descriptor.token.clone());
+            tracing::info!(%host, attempt, "connecting to scanned device");
+            match client.register(&state.node.device_info()).await {
+                Ok(Some(remote)) if remote.fingerprint == descriptor.fingerprint => {
+                    info = remote;
+                    connected = Some(addr);
+                    break 'candidates;
+                }
+                Ok(Some(_)) => {
+                    // Something answered, but it is not the device in the QR.
+                    tracing::warn!(%host, "scanned device answered with a different fingerprint");
+                    wrong_identity = true;
+                    break 'candidates;
+                }
+                Ok(None) => {
+                    connected = Some(addr);
+                    break 'candidates;
+                }
+                Err(err) => {
+                    let retryable = matches!(
+                        err,
+                        fling_core::FlingError::Unreachable(_)
+                            | fling_core::FlingError::Network(_)
+                            | fling_core::FlingError::Tls(_)
+                    );
+                    tracing::warn!(%host, %err, "scanned connect attempt failed");
+                    if !retryable {
+                        break 'candidates;
+                    }
+                    if attempt + 1 < attempts {
+                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    }
+                }
+            }
         }
     }
+    let Some(addr) = connected else {
+        return Err(if wrong_identity {
+            "A different device answered. Show a fresh QR code and scan it again.".to_string()
+        } else {
+            "Could not reach device. Ensure you are connected to the same Wi-Fi or Hotspot."
+                .to_string()
+        });
+    };
 
     state
         .join_tokens
