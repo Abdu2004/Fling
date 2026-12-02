@@ -53,7 +53,6 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
   // dropped instead of reopening the scanner.
   const attempt = useRef(0);
   const alive = useRef(true);
-  const connectedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const releaseCamera = useCallback(async () => {
     attempt.current += 1;
@@ -79,10 +78,12 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
           return;
         }
         dispatch({ type: "connected", alias: device.alias });
-        connectedTimer.current = setTimeout(() => {
-          if (!alive.current) return;
-          onConnected(device);
-        }, 400);
+        console.info("[fling] scanner connected", { alias: device.alias, id: device.id });
+        // Navigate in the same turn instead of waiting on a JS timer. Android
+        // throttles (or freezes) timers while a camera window or the app is
+        // backgrounded, which used to leave the sheet stuck on "Connecting…"
+        // even after the native connect had succeeded.
+        onConnected(device);
       } catch (error) {
         if (!alive.current || current !== attempt.current) return;
         dispatch({ type: "failed", message: connectErrorMessage(error) });
@@ -132,13 +133,21 @@ export function ScannerSheet({ myCode, onClose, onConnected }: ScannerSheetProps
     }
   }, [close, runConnect, scanQr, toast]);
 
+  // Log every transition so a stuck scan is diagnosable from logcat.
+  useEffect(() => {
+    console.debug("[fling] scanner state", {
+      state: scan.state,
+      alias: scan.alias,
+      error: scan.error,
+    });
+  }, [scan.state, scan.alias, scan.error]);
+
   // Kick off the first attempt.
   useEffect(() => {
     alive.current = true;
     void startScan();
     return () => {
       alive.current = false;
-      if (connectedTimer.current) clearTimeout(connectedTimer.current);
       void releaseCamera();
     };
   }, [releaseCamera, startScan]);

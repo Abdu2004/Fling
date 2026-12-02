@@ -54,6 +54,16 @@ interface ReceiveProgress {
   total: number;
 }
 
+interface ReceiveSessionSignal {
+  sessionId: string;
+}
+
+interface ReceiveFailedSignal {
+  sessionId: string;
+  fileId: string;
+  error: string;
+}
+
 const idle = (): ConnectionState => ({
   stage: "idle",
   ssid: "",
@@ -96,6 +106,10 @@ export class TauriBridge implements FlingBridge {
   private settingsCache: Settings | null = null;
   private connectionCache: ConnectionState = idle();
   private pendingIncoming: IncomingRequest | null = null;
+  /** requestId → sessionId, for a reply that lands before the UI builds the row. */
+  private acceptedSessions = new Map<string, string>();
+  /** sessionId → requestId, so progress for a renamed row still resolves. */
+  private transferAliases = new Map<string, string>();
   private unlisteners: UnlistenFn[] = [];
   private listening: Promise<void> | null = null;
 
@@ -132,11 +146,16 @@ export class TauriBridge implements FlingBridge {
       await listen<{ requestId: string; sessionId: string }>(
         "fling://incoming-accepted",
         (event) => {
-          const transfer = this.transfers.get(event.payload.requestId);
+          const { requestId, sessionId } = event.payload;
+          // The native side emits this before the upload starts, which can be
+          // before the `respond_to_request` reply builds the UI row.
+          this.acceptedSessions.set(requestId, sessionId);
+          this.transferAliases.set(sessionId, requestId);
+          const transfer = this.transfers.get(requestId);
           if (transfer) {
-            this.transfers.delete(event.payload.requestId);
-            transfer.id = event.payload.sessionId;
-            this.transfers.set(event.payload.sessionId, transfer);
+            this.transfers.delete(requestId);
+            transfer.id = sessionId;
+            this.transfers.set(sessionId, transfer);
             this.emitTransfers();
           }
         },
@@ -146,6 +165,15 @@ export class TauriBridge implements FlingBridge {
       }),
       await listen<ReceiveProgress>("fling://receive-progress", (event) => {
         this.applyReceiveProgress(event.payload);
+      }),
+      await listen<ReceiveSessionSignal>("fling://receive-complete", (event) => {
+        this.applyReceiveComplete(event.payload.sessionId);
+      }),
+      await listen<ReceiveSessionSignal>("fling://receive-cancelled", (event) => {
+        this.applyReceiveCancelled(event.payload.sessionId);
+      }),
+      await listen<ReceiveFailedSignal>("fling://receive-failed", (event) => {
+        this.applyReceiveFailed(event.payload);
       }),
       await listen<HistoryEntry[]>("fling://history", (event) => {
         this.historyEntries = event.payload;
@@ -222,9 +250,25 @@ export class TauriBridge implements FlingBridge {
     this.emitTransfers();
   }
 
+  /** Resolve a receive row by session id, including a not-yet-renamed request id. */
+  private findReceiveTransfer(sessionId: string): Transfer | undefined {
+    const direct = this.transfers.get(sessionId);
+    if (direct) return direct;
+    const requestId = this.transferAliases.get(sessionId);
+    return requestId ? this.transfers.get(requestId) : undefined;
+  }
+
   private applyReceiveProgress(progress: ReceiveProgress): void {
-    const transfer = this.transfers.get(progress.sessionId);
+    const transfer = this.findReceiveTransfer(progress.sessionId);
     if (!transfer) return;
+    // A late progress frame must not reopen a finished or failed row.
+    if (
+      transfer.status === "done" ||
+      transfer.status === "failed" ||
+      transfer.status === "cancelled"
+    ) {
+      return;
+    }
     transfer.status = "active";
     transfer.files = transfer.files.map((file) =>
       file.id === progress.fileId
@@ -234,6 +278,42 @@ export class TauriBridge implements FlingBridge {
             status: progress.received >= progress.total ? "done" : "active",
           }
         : file,
+    );
+    this.emitTransfers();
+  }
+
+  private applyReceiveComplete(sessionId: string): void {
+    const transfer = this.findReceiveTransfer(sessionId);
+    if (!transfer || transfer.status === "done") return;
+    transfer.status = "done";
+    transfer.finishedAt = Date.now();
+    transfer.files = transfer.files.map((file) => ({
+      ...file,
+      transferred: file.size,
+      status: "done",
+    }));
+    this.emitTransfers();
+  }
+
+  private applyReceiveCancelled(sessionId: string): void {
+    const transfer = this.findReceiveTransfer(sessionId);
+    if (!transfer || transfer.status === "done") return;
+    transfer.status = "cancelled";
+    transfer.finishedAt = Date.now();
+    transfer.files = transfer.files.map((file) =>
+      file.status === "done" ? file : { ...file, status: "cancelled" },
+    );
+    this.emitTransfers();
+  }
+
+  private applyReceiveFailed(signal: ReceiveFailedSignal): void {
+    const transfer = this.findReceiveTransfer(signal.sessionId);
+    if (!transfer) return;
+    transfer.status = "failed";
+    transfer.error = signal.error;
+    transfer.finishedAt = Date.now();
+    transfer.files = transfer.files.map((file) =>
+      file.id === signal.fileId ? { ...file, status: "failed" } : file,
     );
     this.emitTransfers();
   }
@@ -431,15 +511,19 @@ export class TauriBridge implements FlingBridge {
     const request = this.pendingIncoming;
     await invoke<boolean>("respond_to_request", { id, accept });
     if (accept && request) {
-      const files: TransferFile[] = request.files.map((file, index) => ({
-        id: `${id}-${index}`,
+      // The native accept may already have renamed the session by now.
+      const sessionId = this.acceptedSessions.get(id) ?? id;
+      this.acceptedSessions.delete(id);
+      this.transferAliases.set(sessionId, id);
+      const files: TransferFile[] = request.files.map((file) => ({
+        id: file.id,
         name: file.name,
         size: file.size,
         transferred: 0,
         status: "queued",
       }));
-      this.transfers.set(id, {
-        id,
+      this.transfers.set(sessionId, {
+        id: sessionId,
         direction: "receive",
         peer: request.peer,
         files,

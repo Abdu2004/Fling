@@ -443,11 +443,36 @@ pub struct UiFsEntry {
     duration_secs: Option<u64>,
 }
 
+#[cfg(not(target_os = "android"))]
 fn home_dir() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .ok_or_else(|| "cannot locate the home folder".to_string())
+}
+
+/// Root of user-visible storage.
+///
+/// Android processes have no `HOME`, so the old `home_dir()` path made the
+/// file browser fail before it listed anything. Prefer shared storage when it
+/// is actually readable, then fall back to the app's private data dir (where
+/// received files live), which needs no permission at all.
+fn storage_base(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(target_os = "android")]
+    {
+        for candidate in ["/storage/emulated/0", "/sdcard"] {
+            let path = PathBuf::from(candidate);
+            if path.is_dir() {
+                return Ok(path);
+            }
+        }
+        return app.path().app_data_dir().map_err(|err| err.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        home_dir()
+    }
 }
 
 fn file_kind(name: &str, is_dir: bool) -> &'static str {
@@ -505,36 +530,60 @@ fn fs_entry(path: &Path) -> Option<UiFsEntry> {
     })
 }
 
-fn quick_root(home: &Path, label: &str, relative: &str) -> Option<UiFsRoot> {
-    let path = home.join(relative);
-    path.is_dir().then(|| UiFsRoot {
-        id: path.to_string_lossy().to_string(),
-        label: label.to_string(),
-        path: path.to_string_lossy().to_string(),
-        storage: "quick".to_string(),
-    })
-}
-
 #[tauri::command]
-pub async fn list_roots() -> Result<Vec<UiFsRoot>, String> {
-    let home = home_dir()?;
+pub async fn list_roots(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<UiFsRoot>, String> {
+    let home = storage_base(&app)?;
+    #[cfg(target_os = "android")]
+    let shared_storage = home == Path::new("/storage/emulated/0") || home == Path::new("/sdcard");
+    #[cfg(not(target_os = "android"))]
+    let shared_storage = true;
     let mut roots = vec![UiFsRoot {
         id: home.to_string_lossy().to_string(),
-        label: "Internal Storage".to_string(),
+        label: if shared_storage {
+            "Internal Storage".to_string()
+        } else {
+            // Android without shared-storage access still gets a usable root.
+            "Fling storage".to_string()
+        },
         path: home.to_string_lossy().to_string(),
         storage: "internal".to_string(),
     }];
     for (label, rel) in [
-        ("Downloads", "Downloads"),
+        ("Downloads", "Download"),
         ("DCIM", "DCIM"),
         ("Documents", "Documents"),
         ("Pictures", "Pictures"),
         ("Music", "Music"),
-        ("Videos", "Videos"),
+        ("Videos", "Movies"),
     ] {
-        if let Some(root) = quick_root(&home, label, rel) {
-            roots.push(root);
+        let path = home.join(rel);
+        let folder = if path.is_dir() {
+            path
+        } else {
+            home.join(label)
+        };
+        if folder.is_dir() {
+            roots.push(UiFsRoot {
+                id: folder.to_string_lossy().to_string(),
+                label: label.to_string(),
+                path: folder.to_string_lossy().to_string(),
+                storage: "quick".to_string(),
+            });
         }
+    }
+    // Received files land in the app data dir, not the home folder. Expose it
+    // explicitly, otherwise they are invisible in the browser on every OS.
+    let received = state.node.config.download_dir.clone();
+    if received.is_dir() {
+        roots.push(UiFsRoot {
+            id: received.to_string_lossy().to_string(),
+            label: "Received files".to_string(),
+            path: received.to_string_lossy().to_string(),
+            storage: "quick".to_string(),
+        });
     }
     #[cfg(windows)]
     {
@@ -577,7 +626,12 @@ pub async fn list_directory(path: String) -> Result<Vec<UiFsEntry>, String> {
     if !dir.is_dir() {
         return Err(format!("{path} is not a folder"));
     }
-    let entries = std::fs::read_dir(&dir).map_err(|err| err.to_string())?;
+    let entries = std::fs::read_dir(&dir).map_err(|err| {
+        format!(
+            "Could not open {path}: {err}. If this is shared storage, allow photo/media access \
+             in Android Settings; received files stay available under \"Received files\"."
+        )
+    })?;
     let mut out: Vec<UiFsEntry> = entries
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| fs_entry(&entry.path()))
@@ -627,8 +681,8 @@ fn collect_media(dir: &Path, wanted: &[&str], depth: u8, out: &mut Vec<UiFsEntry
 }
 
 #[tauri::command]
-pub async fn list_media(kind: String) -> Result<Vec<UiFsEntry>, String> {
-    let home = home_dir()?;
+pub async fn list_media(app: AppHandle, kind: String) -> Result<Vec<UiFsEntry>, String> {
+    let home = storage_base(&app)?;
     let (dirs, extensions): (Vec<&str>, Vec<&str>) = match kind.as_str() {
         "apps" => (vec!["Downloads"], vec!["apk"]),
         "photos" => (

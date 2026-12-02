@@ -97,6 +97,9 @@ impl UiConnection {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiIncomingFile {
+    /// Sender-assigned file id. Receive-progress events carry the same id, so
+    /// the UI can only match progress rows when this is forwarded.
+    pub id: String,
     pub name: String,
     pub size: u64,
 }
@@ -126,8 +129,9 @@ impl UiIncomingRequest {
             peer: UiDevice::from_pending(pending),
             files: pending
                 .files
-                .values()
-                .map(|file| UiIncomingFile {
+                .iter()
+                .map(|(id, file)| UiIncomingFile {
+                    id: id.clone(),
                     name: file.file_name.clone(),
                     size: file.size,
                 })
@@ -354,6 +358,33 @@ mod tests {
         assert_eq!(dto.status, "pending");
         assert_eq!(dto.unchanged, 0);
         assert!(dto.blocked_reason.is_none());
+    }
+
+    #[test]
+    fn incoming_request_keeps_sender_file_ids() {
+        use fling_core::model::FileDto;
+        let pending = PendingUpload {
+            id: "req-1".into(),
+            info: device(),
+            files: std::collections::BTreeMap::from([(
+                "file-7".to_string(),
+                FileDto {
+                    id: "file-7".into(),
+                    file_name: "holiday.jpg".into(),
+                    size: 42,
+                    file_type: "image/jpeg".into(),
+                    sha256: None,
+                    preview: None,
+                    metadata: None,
+                },
+            )]),
+            expires_at: std::time::Instant::now(),
+        };
+        let dto = UiIncomingRequest::from_pending(&pending);
+        assert_eq!(dto.files.len(), 1);
+        // Progress events key on the sender's id, so it must survive the DTO.
+        assert_eq!(dto.files[0].id, "file-7");
+        assert_eq!(dto.files[0].name, "holiday.jpg");
     }
 
     #[test]

@@ -135,6 +135,10 @@ PY
 add_permission CAMERA "QR scanning"
 add_permission ACCESS_WIFI_STATE "MulticastLock needs the Wi-Fi service"
 add_permission CHANGE_WIFI_MULTICAST_STATE "receive announcements from peers (Android drops incoming broadcast without it)"
+add_permission READ_EXTERNAL_STORAGE "read from the in-app file browser on Android 12 and older"
+add_permission READ_MEDIA_IMAGES "browse photos on Android 13+"
+add_permission READ_MEDIA_VIDEO "browse videos on Android 13+"
+add_permission READ_MEDIA_AUDIO "browse music on Android 13+"
 
 # ---------------------------------------------------------------------------
 # 3. MainActivity: hold WifiManager.MulticastLock while the app is foregrounded
@@ -147,8 +151,11 @@ path = sys.argv[1]
 text = open(path).read()
 body = '''package app.fling.desktop
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 
@@ -158,6 +165,32 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    requestStorageAccessOnce()
+  }
+
+  /**
+   * The in-app file browser reads shared storage directly. Android 13+ splits
+   * that into per-media-type permissions, and older releases use
+   * READ_EXTERNAL_STORAGE; both must be granted at runtime (declaring them in
+   * the manifest only is not enough), otherwise the Files screen finds no
+   * photos or media at all. Ask once per install and let a denial stand.
+   */
+  private fun requestStorageAccessOnce() {
+    val prefs = getSharedPreferences("fling", MODE_PRIVATE)
+    if (prefs.getBoolean("asked_storage", false)) return
+    prefs.edit().putBoolean("asked_storage", true).apply()
+    val wanted =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+          Manifest.permission.READ_MEDIA_IMAGES,
+          Manifest.permission.READ_MEDIA_VIDEO,
+          Manifest.permission.READ_MEDIA_AUDIO,
+        )
+      } else {
+        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+      }
+    val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 4242)
   }
 
   /**

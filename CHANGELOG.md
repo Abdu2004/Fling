@@ -15,6 +15,20 @@
 - QR scanning requests camera permission before opening the camera, shows
   denied/failed states with a Settings deep link and a retry, and holds the
   camera only while scanning.
+- The receiving phone now shows a completed transfer: receive progress is
+  matched by the sender's file id (it previously used a made-up id and never
+  matched), and `receive-complete`, `receive-cancelled` and `receive-failed`
+  events update the row instead of leaving it at 0% forever. SHA-256 failures
+  are reported to the receiver as well as to the sender, with byte and hash
+  logs on the upload path.
+- Scanning a QR code navigates to the send sheet immediately instead of after a
+  400 ms JavaScript timer, so Android timer throttling can no longer leave the
+  sheet stuck on "Connecting…" after the native connect succeeded. Scanner
+  state transitions are logged to logcat.
+- Browse files works on Android: storage roots no longer depend on `HOME`
+  (which Android does not set), the received-files folder is listed explicitly,
+  media/storage read permissions are declared and requested once, and a failed
+  root listing shows the error with a retry instead of a blank screen.
 
 ### Added
 - Xender-style scanner UI: windowed camera behind a dark scrim with a cutout,

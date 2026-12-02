@@ -46,6 +46,14 @@ pub enum NodeEvent {
         file_id: String,
         path: PathBuf,
     },
+    /// A file failed verification or writing. The sender sees an error on its
+    /// own connection; this event lets the receiver's UI show the same failure
+    /// instead of staying at "active" forever.
+    FileFailed {
+        session_id: String,
+        file_id: String,
+        error: String,
+    },
     SessionCancelled {
         session_id: String,
     },

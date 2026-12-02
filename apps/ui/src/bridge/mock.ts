@@ -535,8 +535,8 @@ export class MockBridge implements FlingBridge {
       id: `req-${Date.now()}`,
       peer: DEVICES[0]!,
       files: [
-        { name: "IMG_20261125_1204.jpg", size: 4_812_331 },
-        { name: "IMG_20261125_1205.jpg", size: 5_112_887 },
+        { id: "mock-file-1", name: "IMG_20261125_1204.jpg", size: 4_812_331 },
+        { id: "mock-file-2", name: "IMG_20261125_1205.jpg", size: 5_112_887 },
       ],
       expiresAt: Date.now() + 45_000,
     };

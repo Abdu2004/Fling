@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex as AsyncMutex;
-use tracing::debug;
+use tracing::{debug, info, warn};
 
 use crate::chunk::{
     chunk_count, chunk_range, ManifestFile, ResumeManifest, DEFAULT_CHUNK_SIZE, MAX_CHUNK_SIZE,
@@ -465,10 +465,27 @@ async fn finalize(
     if let Some(expected) = &file.sha256 {
         let actual = hash_file(&part_path).await?;
         if !actual.eq_ignore_ascii_case(expected) {
-            return Err(
-                FlingError::ChecksumMismatch(format!("expected {expected}, got {actual}")).into(),
+            let error = format!("checksum mismatch: expected {expected}, got {actual}");
+            warn!(
+                session = %q.session_id,
+                file = %q.file_id,
+                expected = %expected,
+                actual = %actual,
+                "sha256 verification failed"
             );
+            state.node.emit(NodeEvent::FileFailed {
+                session_id: q.session_id.clone(),
+                file_id: q.file_id.clone(),
+                error: error.clone(),
+            });
+            return Err(FlingError::ChecksumMismatch(error).into());
         }
+        info!(
+            session = %q.session_id,
+            file = %q.file_id,
+            sha256 = %actual,
+            "sha256 verified"
+        );
     }
 
     // Rebuild the destination path from validated components.
@@ -501,6 +518,13 @@ async fn finalize(
         state.node.finish_session(&q.session_id, received);
     }
 
+    info!(
+        session = %q.session_id,
+        file = %q.file_id,
+        bytes = file.size,
+        path = %destination.display(),
+        "file complete"
+    );
     state.node.emit(NodeEvent::FileReceived {
         session_id: q.session_id.clone(),
         file_id: q.file_id.clone(),

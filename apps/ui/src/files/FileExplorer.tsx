@@ -380,13 +380,36 @@ function FileSurface({ tab, picker = false }: { tab: PickerTab; picker?: boolean
         )}
 
         {isFiles && !path ? (
-          <StorageRoots
-            roots={roots}
-            onOpen={(root) => {
-              setHistory([]);
-              setPath(root.path);
-            }}
-          />
+          error ? (
+            <Card className="p-4 text-sm text-danger">
+              <p>{error}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => void load()}
+              >
+                Try again
+              </Button>
+            </Card>
+          ) : loading && roots.length === 0 ? (
+            <div className="flex items-center gap-2 px-2 py-10 text-sm text-muted">
+              <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              Looking for storage…
+            </div>
+          ) : roots.length === 0 ? (
+            <div className="rounded-card border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
+              No files yet. Received files appear here after a transfer completes.
+            </div>
+          ) : (
+            <StorageRoots
+              roots={roots}
+              onOpen={(root) => {
+                setHistory([]);
+                setPath(root.path);
+              }}
+            />
+          )
         ) : (
           <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -491,7 +514,7 @@ function FileSurface({ tab, picker = false }: { tab: PickerTab; picker?: boolean
               </div>
             ) : visible.length === 0 ? (
               <div className="rounded-card border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
-                {query ? "Nothing matches that search." : "This folder is empty."}
+                {query ? "Nothing matches that search." : "No files yet in this folder."}
               </div>
             ) : view === "list" ? (
               <ul className="overflow-hidden rounded-2xl border border-line bg-surface/70">

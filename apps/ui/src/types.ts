@@ -105,7 +105,8 @@ export interface ConnectionState {
 export interface IncomingRequest {
   id: string;
   peer: Device;
-  files: Array<{ name: string; size: number }>;
+  /** `id` is the sender's file id; receive-progress events use the same id. */
+  files: Array<{ id: string; name: string; size: number }>;
   expiresAt: number;
 }
 

@@ -28,6 +28,20 @@ struct UiUploadAccepted {
     session_id: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiReceiveSession {
+    session_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiReceiveFailed {
+    session_id: String,
+    file_id: String,
+    error: String,
+}
+
 pub fn spawn(app: AppHandle, state: Arc<AppState>) {
     spawn_discovery(app.clone(), state.clone());
     spawn_node_events(app.clone(), state.clone());
@@ -191,10 +205,37 @@ fn spawn_node_events(app: AppHandle, state: Arc<AppState>) {
                         let _ = app.emit("fling://history", state.history_entries());
                     }
                 }
-                NodeEvent::SessionFinished { .. } => {
+                NodeEvent::FileFailed {
+                    session_id,
+                    file_id,
+                    error,
+                } => {
+                    tracing::warn!(%session_id, %file_id, "{error}");
+                    let _ = app.emit(
+                        "fling://receive-failed",
+                        UiReceiveFailed {
+                            session_id,
+                            file_id,
+                            error,
+                        },
+                    );
+                }
+                NodeEvent::SessionFinished { session_id, .. } => {
+                    let _ = app.emit(
+                        "fling://receive-complete",
+                        UiReceiveSession {
+                            session_id: session_id.clone(),
+                        },
+                    );
                     let _ = app.emit("fling://history", state.history_entries());
                 }
                 NodeEvent::SessionCancelled { session_id } => {
+                    let _ = app.emit(
+                        "fling://receive-cancelled",
+                        UiReceiveSession {
+                            session_id: session_id.clone(),
+                        },
+                    );
                     let _ = app.emit(
                         "fling://error",
                         format!("Incoming session {session_id} was cancelled"),

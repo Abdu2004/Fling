@@ -289,7 +289,14 @@ async fn upload(
         received += chunk.len() as u64;
         if expected_size > 0 && received > expected_size {
             let _ = tokio::fs::remove_file(&path).await;
-            return Err(FlingError::BadRequest("received more bytes than declared".into()).into());
+            let error = format!("received more than the declared {expected_size} bytes");
+            warn!(session = %q.session_id, file = %q.file_id, "{error}");
+            state.node.emit(NodeEvent::FileFailed {
+                session_id: q.session_id.clone(),
+                file_id: q.file_id.clone(),
+                error: error.clone(),
+            });
+            return Err(FlingError::BadRequest(error).into());
         }
         hasher.update(&chunk);
         out.write_all(&chunk).await?;
@@ -308,14 +315,45 @@ async fn upload(
     out.sync_all().await?;
     drop(out);
 
+    info!(
+        session = %q.session_id,
+        file = %q.file_id,
+        file_name = %file_name,
+        received,
+        "received file bytes"
+    );
+
     if let Some(expected) = expected_sha {
         let actual = hex::encode(hasher.finalize());
         if !actual.eq_ignore_ascii_case(&expected) {
             let _ = tokio::fs::remove_file(&path).await;
-            return Err(
-                FlingError::ChecksumMismatch(format!("expected {expected}, got {actual}")).into(),
+            let error = format!("checksum mismatch: expected {expected}, got {actual}");
+            warn!(
+                session = %q.session_id,
+                file = %q.file_id,
+                expected = %expected,
+                actual = %actual,
+                "sha256 verification failed"
             );
+            state.node.emit(NodeEvent::FileFailed {
+                session_id: q.session_id.clone(),
+                file_id: q.file_id.clone(),
+                error: error.clone(),
+            });
+            return Err(FlingError::ChecksumMismatch(error).into());
         }
+        info!(
+            session = %q.session_id,
+            file = %q.file_id,
+            sha256 = %actual,
+            "sha256 verified"
+        );
+    } else {
+        info!(
+            session = %q.session_id,
+            file = %q.file_id,
+            "receiver supplied no sha256; size verified"
+        );
     }
 
     let (all_done, count) = {
@@ -340,6 +378,11 @@ async fn upload(
     });
 
     if all_done {
+        info!(
+            session = %q.session_id,
+            files = count,
+            "all files complete; emitting completion"
+        );
         state.node.finish_session(&q.session_id, count);
     }
     Ok(StatusCode::OK.into_response())
