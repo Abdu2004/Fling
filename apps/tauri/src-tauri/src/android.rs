@@ -162,7 +162,6 @@ pub fn install() {
     // Debug builds prefix the level and target; release lines stay short.
     if cfg!(debug_assertions) {
         config = config.format(|buf, record| {
-            use std::fmt::Write as _;
             writeln!(
                 buf,
                 "[{}] {}: {}",

@@ -13,7 +13,14 @@
   keep their own actionable messages.
 - QR scanning is no longer blocked by the current network state: the camera
   opens immediately and a failed connection is explained afterwards, because
-  the code itself carries the receiver's hotspot credentials.
+  the code itself carries the receiver's hotspot credentials. A code that
+  carries hotspot credentials now pauses on a Connect/Cancel prompt naming the
+  hotspot, and Connect invokes the explicit `connect_to_hotspot(ssid, pass)`
+  command, which resolves once the Kotlin `WifiNetworkSpecifier` callback has
+  bound the process to the receiver's access point.
+- The receive listener is verified to serve senders concurrently: a regression
+  test holds two unknown devices' upload requests open at once and accepts
+  both, which a sequential accept loop could not do.
 - Android 12+ prerequisites are checked before receiving. When location
   services are off, or a hotspot is in the way while joining, Fling opens the
   matching system panel (`ACTION_WIFI`, `ACTION_INTERNET_CONNECTIVITY`,

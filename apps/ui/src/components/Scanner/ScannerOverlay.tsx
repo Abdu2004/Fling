@@ -53,7 +53,7 @@ export function ScannerOverlay({
       : state === "connected"
         ? "Connected!"
         : state === "hotspot"
-          ? "This device is on its own Wi-Fi"
+          ? "This device is on its own Hotspot"
           : failed
             ? (scan.error ??
               "Devices are not on the same network. Please connect to the same Wi-Fi or Hotspot.")
@@ -141,11 +141,18 @@ export function ScannerOverlay({
           </div>
 
           {state === "hotspot" ? (
-            <div className="w-full max-w-xs rounded-2xl bg-white/10 p-4 text-center backdrop-blur">
-              <p className="text-sm font-semibold">Join “{scan.ssid}”?</p>
+            <div
+              role="alertdialog"
+              aria-label="Join the receiver's hotspot"
+              className="w-full max-w-xs rounded-2xl bg-white/10 p-4 text-center backdrop-blur"
+            >
+              <p className="text-sm font-semibold">
+                This device is using a Hotspot.
+              </p>
               <p className="mt-1 text-xs leading-relaxed text-white/70">
-                This device is not on your Wi-Fi. Fling can join the receiver’s
-                temporary hotspot and send the files directly, no data used.
+                Connect to “{scan.ssid}” to send files? Fling joins the
+                receiver’s temporary hotspot directly, so no mobile data is
+                used.
               </p>
               <div className="mt-3 flex flex-col gap-2">
                 <button
@@ -153,14 +160,14 @@ export function ScannerOverlay({
                   onClick={onJoinHotspot}
                   className="h-11 rounded-xl bg-white text-sm font-semibold text-black"
                 >
-                  Join hotspot
+                  Connect
                 </button>
                 <button
                   type="button"
                   onClick={onCancel}
                   className="h-11 rounded-xl border border-white/25 text-sm font-medium text-white/90"
                 >
-                  Not now
+                  Cancel
                 </button>
               </div>
             </div>

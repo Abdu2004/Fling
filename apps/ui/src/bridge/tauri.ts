@@ -352,7 +352,10 @@ export class TauriBridge implements FlingBridge {
   }
 
   async joinHotspot(ssid: string, password: string): Promise<void> {
-    await invoke("join_hotspot", { ssid, password });
+    // `connect_to_hotspot` resolves only after the Kotlin
+    // ConnectivityManager.NetworkCallback reports the hotspot available and
+    // binds this process to it.
+    await invoke("connect_to_hotspot", { ssid, pass: password });
   }
 
   async leaveHotspot(): Promise<void> {

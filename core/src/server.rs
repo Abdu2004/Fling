@@ -62,6 +62,11 @@ pub async fn serve(node: Arc<Node>) -> Result<RunningServer> {
             };
             let acceptor = acceptor.clone();
             let app = app.clone();
+            // One task per connection, not one connection at a time: each
+            // sender gets its own handshake and upload stream, so a slow
+            // device can never hold the accept loop (and every other peer)
+            // hostage. Sessions are reference-counted and their per-file map
+            // is locked only while marking progress.
             tokio::spawn(async move {
                 let tls = match acceptor.accept(stream).await {
                     Ok(s) => s,

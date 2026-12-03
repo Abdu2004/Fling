@@ -176,23 +176,28 @@ pub async fn start_receiving(
     Ok(connection)
 }
 
-/// Join the hotspot advertised by a scanner's QR code. Blocks until Android
-/// confirms the network, so `connect_scanned` can run straight afterwards.
+/// Join the hotspot advertised by a scanner's QR code.
+///
+/// Runs the Kotlin `WifiNetworkSpecifier` request (with
+/// `NET_CAPABILITY_INTERNET` removed and `bindProcessToNetwork` on the joined
+/// link) and resolves only after Android reports the network available, so
+/// `connect_scanned` can dial the receiver straight afterwards without racing
+/// the route. Blocks on that callback, which is why it is async.
 #[tauri::command]
-pub async fn join_hotspot(
+pub async fn connect_to_hotspot(
     state: State<'_, Arc<AppState>>,
     ssid: String,
-    password: String,
+    #[allow(unused_variables)] pass: String,
 ) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        crate::android::join_hotspot(&ssid, &password).await?;
+        crate::android::join_hotspot(&ssid, &pass).await?;
         *state.joined_hotspot.lock().unwrap() = Some(ssid);
         Ok(())
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (&state, ssid, password);
+        let _ = (&state, ssid, pass);
         Err("hotspot joining is only available in the Android app".into())
     }
 }

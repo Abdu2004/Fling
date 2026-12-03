@@ -234,6 +234,70 @@ async fn unknown_device_requires_accept_and_emits_event() {
     assert_eq!(err.status_code(), 403, "decline maps to 403");
 }
 
+/// Two unknown senders must be able to have pending requests at the same
+/// time. With a sequential accept loop the second `prepare-upload` would not
+/// reach the receiver until the first was answered, so only one event could
+/// ever appear.
+#[tokio::test]
+async fn concurrent_senders_queue_independently() {
+    let a_dir = tempfile::tempdir().unwrap();
+    let b_dir = tempfile::tempdir().unwrap();
+    let pb = free_port();
+    let a = make_node(a_dir.path(), "Sender A", free_port(), false);
+    let b = make_node(b_dir.path(), "Receiver", pb, false);
+    spawn(&b).await;
+    let mut events = b.subscribe();
+
+    fn request(id: &str, name: &str) -> Vec<FileDto> {
+        vec![FileDto {
+            id: id.into(),
+            file_name: name.into(),
+            size: 4,
+            file_type: "text/plain".into(),
+            sha256: None,
+            preview: None,
+            metadata: None,
+        }]
+    }
+
+    let first = {
+        let info = a.device_info();
+        tokio::spawn(async move {
+            let client = PeerClient::new("127.0.0.1", pb, Protocol::Https).unwrap();
+            client.prepare_upload(info, request("a1", "a.txt")).await
+        })
+    };
+    let second = {
+        let mut info = a.device_info();
+        // Distinct fingerprint so the receiver treats this as another device.
+        info.fingerprint = "peer-two".into();
+        tokio::spawn(async move {
+            let client = PeerClient::new("127.0.0.1", pb, Protocol::Https).unwrap();
+            client.prepare_upload(info, request("b1", "b.txt")).await
+        })
+    };
+
+    // Both requests must be pending before either is answered.
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        match tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .expect("both requests should be pending concurrently")
+            .unwrap()
+        {
+            NodeEvent::UploadRequested(pending) => ids.push(pending.id),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    for id in &ids {
+        assert!(b.respond(id, true), "accept applies");
+    }
+
+    first.await.unwrap().expect("first sender accepted");
+    second.await.unwrap().expect("second sender accepted");
+    assert_eq!(b.active_sessions(), 2, "both sessions stay live");
+}
+
 #[tokio::test]
 async fn fingerprint_pin_mismatch_blocks_transfer() {
     let a_dir = tempfile::tempdir().unwrap();

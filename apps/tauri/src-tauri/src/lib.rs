@@ -45,7 +45,7 @@ pub fn run() {
             commands::pick_folder,
             commands::connect_scanned,
             commands::check_network_state,
-            commands::join_hotspot,
+            commands::connect_to_hotspot,
             commands::leave_hotspot,
             commands::list_roots,
             commands::list_directory,
