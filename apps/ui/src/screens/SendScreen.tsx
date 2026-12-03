@@ -16,7 +16,6 @@ import {
 import { DeviceAvatar } from "../components/DeviceAvatar";
 import {
   ChevronRightIcon,
-  FileIcon,
   PlusIcon,
   QrIcon,
   SearchIcon,
@@ -25,6 +24,8 @@ import {
   XIcon,
 } from "../components/Icons";
 import { humanBytes } from "../lib/format";
+import { kindForName, kindLabel } from "../files/browser";
+import { FileThumb } from "../files/FileVisual";
 
 export function SendScreen() {
   const devices = useAppStore((state) => state.devices);
@@ -32,8 +33,6 @@ export function SendScreen() {
   const sendTo = useAppStore((state) => state.sendTo);
   const pickFiles = useAppStore((state) => state.pickFiles);
   const openPicker = useAppStore((state) => state.openPicker);
-  const checkNetwork = useAppStore((state) => state.checkNetwork);
-  const toast = useAppStore((state) => state.toast);
   const myCode = useAppStore((state) => state.connection.qrPayload);
 
   const [query, setQuery] = useState("");
@@ -75,15 +74,10 @@ export function SendScreen() {
     addFiles(picked);
   }
 
-  async function scanCode(): Promise<void> {
-    // Joining the receiver's hotspot is a Wi-Fi action: on Android 12+ a
-    // disabled radio or location service blocks it without a prompt we can
-    // show ourselves, so send the user to the right settings panel first.
-    const prompted = await checkNetwork("send");
-    if (prompted) {
-      toast("Enable the setting Fling opened, then scan the code again.", "info");
-      return;
-    }
+  function scanCode(): void {
+    // Never gate the camera on the current network. The QR code carries the
+    // receiver's hotspot credentials, so scanning works even when the two
+    // devices share no network; a failed connect is explained afterwards.
     setScannerOpen(true);
   }
 
@@ -106,7 +100,7 @@ export function SendScreen() {
         actions={
           <div className="flex gap-2">
             {isAndroid ? (
-              <Button size="sm" onClick={scanCode}>
+              <Button size="sm" onClick={() => scanCode()}>
                 <QrIcon size={15} /> Scan QR
               </Button>
             ) : null}
@@ -151,7 +145,7 @@ export function SendScreen() {
           }
           action={
             isAndroid ? (
-              <Button onClick={scanCode}>
+              <Button onClick={() => scanCode()}>
                 <QrIcon size={16} /> Scan QR
               </Button>
             ) : (
@@ -252,34 +246,51 @@ export function SendScreen() {
             Photos, videos, documents — anything. Bytes go straight to the device.
           </p>
         ) : (
-          <ul className="mt-3 max-h-52 space-y-1.5 overflow-y-auto">
-            {files.map((file) => (
-              <li
-                key={file.path ?? file.name}
-                className="flex items-center gap-2 rounded-xl bg-bg/40 px-3 py-2"
-              >
-                <FileIcon size={15} className="shrink-0 text-primary" />
-                <span className="min-w-0 flex-1 truncate text-xs text-text">
-                  {file.name}
-                </span>
-                <span className="shrink-0 text-[11px]">{humanBytes(file.size)}</span>
-                <IconButton
-                  label={`Remove ${file.name}`}
-                  className="size-7"
-                  onClick={() =>
-                    setFiles((current) =>
-                      current.filter(
-                        (candidate) =>
-                          (candidate.path ?? candidate.name) !==
-                          (file.path ?? file.name),
-                      ),
-                    )
-                  }
+          <ul className="mt-3 grid max-h-72 grid-cols-3 gap-2 overflow-y-auto pr-1 tab:grid-cols-4">
+            {files.map((file) => {
+              const kind = kindForName(file.name);
+              return (
+                <li
+                  key={file.path ?? file.name}
+                  className="relative overflow-hidden rounded-xl border border-line bg-surface-2"
                 >
-                  <XIcon size={13} />
-                </IconButton>
-              </li>
-            ))}
+                  <div className="relative aspect-square w-full overflow-hidden bg-bg/40">
+                    <FileThumb
+                      entry={{
+                        kind,
+                        path: file.path ?? file.name,
+                        name: file.name,
+                      }}
+                      fill
+                      rounded="rounded-none"
+                    />
+                    <IconButton
+                      label={`Remove ${file.name}`}
+                      className="absolute top-1.5 right-1.5 size-7 bg-black/55 text-white backdrop-blur hover:bg-black/70"
+                      onClick={() =>
+                        setFiles((current) =>
+                          current.filter(
+                            (candidate) =>
+                              (candidate.path ?? candidate.name) !==
+                              (file.path ?? file.name),
+                          ),
+                        )
+                      }
+                    >
+                      <XIcon size={13} />
+                    </IconButton>
+                  </div>
+                  <div className="px-1.5 py-1.5">
+                    <p className="truncate text-[10px] font-medium text-text">
+                      {file.name}
+                    </p>
+                    <p className="mt-0.5 truncate text-[9px] text-muted">
+                      {humanBytes(file.size)} · {kindLabel(kind)}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Modal>

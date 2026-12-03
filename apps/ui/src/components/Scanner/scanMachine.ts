@@ -213,8 +213,9 @@ export function connectErrorMessage(error: unknown): string {
   if (/join token|expired|unauthori[sz]ed|rejected/i.test(raw)) {
     return "That code is no longer valid. Show a fresh QR code and try again.";
   }
-  if (/timed? ?out|timeout/i.test(raw)) {
-    return "The other device did not answer. Ensure you are connected to the same Wi-Fi or Hotspot.";
-  }
-  return "Could not reach device. Ensure you are connected to the same Wi-Fi or Hotspot.";
+  // Scanning is allowed on any network. When the pinned-TLS handshake cannot
+  // reach the advertised host, the actionable cause is almost always that the
+  // receiver is on a different Wi-Fi/hotspot, or its own access point was not
+  // joined. Keep one clear message for every reachability failure.
+  return "Devices are not on the same network. Please connect to the same Wi-Fi or Hotspot.";
 }

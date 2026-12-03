@@ -7,15 +7,24 @@
   carries the access point's own address rather than a stale Wi-Fi IP, and the
   scanner prefers the gateway of the hotspot it actually joined before falling
   back to the QR host, the Android hotspot gateways, and one routing retry.
-- A peer that cannot be reached now reports "Could not reach device. Ensure you
-  are connected to the same Wi-Fi or Hotspot." instead of a raw socket error;
-  a wrong-device TLS fingerprint and an expired join token keep their own
-  actionable messages.
-- Android 12+ prerequisites are checked before sending or receiving. When Wi-Fi
-  is off, location services are off, or a hotspot is in the way while joining,
-  Fling opens the matching system panel (`ACTION_WIFI`,
-  `ACTION_INTERNET_CONNECTIVITY`, `ACTION_LOCATION_SOURCE_SETTINGS`) because the
-  app cannot change those states itself.
+- A peer that cannot be reached after scanning now reports "Devices are not on
+  the same network. Please connect to the same Wi-Fi or Hotspot." instead of a
+  raw socket error; a wrong-device TLS fingerprint and an expired join token
+  keep their own actionable messages.
+- QR scanning is no longer blocked by the current network state: the camera
+  opens immediately and a failed connection is explained afterwards, because
+  the code itself carries the receiver's hotspot credentials.
+- Android 12+ prerequisites are checked before receiving. When location
+  services are off, or a hotspot is in the way while joining, Fling opens the
+  matching system panel (`ACTION_WIFI`, `ACTION_INTERNET_CONNECTIVITY`,
+  `ACTION_LOCATION_SOURCE_SETTINGS`) because the app cannot change those states
+  itself.
+- Selected files in the send sheet render as a thumbnail grid with the file
+  size and type underneath, including image previews from the system picker's
+  cached copies (the asset scope now includes `$APPCACHE`).
+- Transfers now give Xender-style feedback: a short vibration on completion, a
+  triple pattern on failure, a screen wake lock while a transfer is running,
+  and transfer speed with estimated time remaining.
 - The file browser now shows real image and video thumbnails on Android: the
   asset protocol scope includes public shared storage and the app data folder,
   videos render a muted first frame in their tile, and Photos/Videos open as a

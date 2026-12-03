@@ -143,11 +143,15 @@ describe("parseQrPayload", () => {
 });
 
 describe("connectErrorMessage", () => {
-  it("explains a timeout", () => {
-    expect(connectErrorMessage(new Error("connect timed out"))).toMatch(/did not answer/i);
+  it("explains a timeout as a network mismatch", () => {
+    expect(connectErrorMessage(new Error("connect timed out"))).toBe(
+      "Devices are not on the same network. Please connect to the same Wi-Fi or Hotspot.",
+    );
   });
 
-  it("falls back to the same-Wi-Fi hint", () => {
-    expect(connectErrorMessage(new Error("connection refused"))).toMatch(/same Wi-Fi/i);
+  it("falls back to the same-network prompt", () => {
+    expect(connectErrorMessage(new Error("connection refused"))).toBe(
+      "Devices are not on the same network. Please connect to the same Wi-Fi or Hotspot.",
+    );
   });
 });

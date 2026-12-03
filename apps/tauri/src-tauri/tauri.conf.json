@@ -36,6 +36,7 @@
           "$AUDIO/**",
           "$APPDATA/**",
           "$APPLOCALDATA/**",
+          "$APPCACHE/**",
           "/storage/emulated/0/**"
         ]
       }

@@ -55,7 +55,8 @@ export function ScannerOverlay({
         : state === "hotspot"
           ? "This device is on its own Wi-Fi"
           : failed
-            ? (scan.error ?? "Could not reach device. Ensure you are connected to the same Wi-Fi or Hotspot.")
+            ? (scan.error ??
+              "Devices are not on the same network. Please connect to the same Wi-Fi or Hotspot.")
             : state === "scanning"
               ? "Align the QR code inside the frame"
               : "Getting the camera ready…";

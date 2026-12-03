@@ -137,7 +137,7 @@ function TransferCard({ transfer }: { transfer: Transfer }) {
           </span>
           <span>
             {transfer.status === "active"
-              ? `${humanSpeed(transfer.bytesPerSecond)} · ${remaining > 0 ? humanDuration(remaining) : "finishing"}`
+              ? `${humanSpeed(transfer.bytesPerSecond)} · ${remaining > 0 ? `${humanDuration(remaining)} left` : "finishing"}`
               : transfer.status === "paused"
                 ? "Paused"
                 : finished

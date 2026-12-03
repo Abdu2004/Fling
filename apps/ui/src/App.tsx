@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Nav } from "./components/Nav";
 import { IncomingRequest } from "./components/IncomingRequest";
 import { Toasts } from "./components/Toasts";
 import { DropZone } from "./components/DropZone";
 import { routeFromHash, useAppStore } from "./store/appStore";
+import type { Transfer } from "./types";
+import { haptic } from "./files/browser";
 import { HomeScreen } from "./screens/HomeScreen";
 import { SendScreen } from "./screens/SendScreen";
 import { ReceiveScreen } from "./screens/ReceiveScreen";
@@ -40,6 +42,85 @@ function useTheme(): void {
     media?.addEventListener?.("change", apply);
     return () => media?.removeEventListener?.("change", apply);
   }, [theme]);
+}
+
+interface WakeLockSentinelLike {
+  release: () => Promise<void>;
+  addEventListener?: (type: "release", listener: () => void) => void;
+}
+
+/**
+ * Xender-style transfer feedback: a short vibration on success, a triple
+ * pattern on failure, and a screen wake lock for as long as a transfer runs.
+ */
+function useTransferFeedback(): void {
+  const transfers = useAppStore((state) => state.transfers);
+  const previous = useRef<Map<string, Transfer["status"]>>(new Map());
+
+  useEffect(() => {
+    const seen = previous.current;
+    for (const transfer of transfers) {
+      const before = seen.get(transfer.id);
+      // Only react to a transition observed in this session; transfers loaded
+      // already finished must not vibrate on startup.
+      if (before && before !== transfer.status) {
+        if (transfer.status === "done") {
+          haptic(50);
+        } else if (transfer.status === "failed") {
+          haptic([100, 50, 100]);
+        }
+      }
+      seen.set(transfer.id, transfer.status);
+    }
+  }, [transfers]);
+
+  const busy = transfers.some(
+    (transfer) =>
+      transfer.status === "active" ||
+      transfer.status === "waiting" ||
+      transfer.status === "preparing",
+  );
+
+  useEffect(() => {
+    if (!busy || typeof navigator === "undefined") return;
+    const wakeLock = (
+      navigator as Navigator & {
+        wakeLock?: {
+          request: (type: "screen") => Promise<WakeLockSentinelLike>;
+        };
+      }
+    ).wakeLock;
+    if (!wakeLock) return;
+
+    let disposed = false;
+    let sentinel: WakeLockSentinelLike | null = null;
+
+    const acquire = async () => {
+      if (disposed || document.visibilityState !== "visible") return;
+      try {
+        sentinel = await wakeLock.request("screen");
+        sentinel.addEventListener?.("release", () => {
+          sentinel = null;
+        });
+      } catch {
+        // The system may refuse the lock; the transfer keeps running.
+      }
+    };
+
+    void acquire();
+    // Android releases the lock when the app is backgrounded, so take it back
+    // as soon as the transfer screen is visible again.
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && !sentinel) void acquire();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      void sentinel?.release().catch(() => undefined);
+    };
+  }, [busy]);
 }
 
 function useShortcuts(): void {
@@ -94,6 +175,7 @@ export default function App() {
 
   useTheme();
   useShortcuts();
+  useTransferFeedback();
 
   useEffect(() => {
     void init();
